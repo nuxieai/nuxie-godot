@@ -33,8 +33,8 @@ and requires an inventoried iOS license. Unrelated files beside selected
 products are excluded. The repository watches the prepared tree so replacing a
 product causes verification again.
 
-The iOS repository exports `:sdk` as static Nuxie/NuxieRuntime Swift imports and
-the pinned runtime XCFramework. Its Swift `data` carries `Nuxie_Nuxie.bundle`.
+The iOS repository exports `:sdk` as static Nuxie/Nux (and, when linked on iOS, NuxMachine) Swift imports and
+the pinned runtime/machine XCFrameworks. Its Swift `data` carries `Nuxie_Nuxie.bundle`.
 `:framework` imports the produced dynamic SDK framework with its compile-only
 runtime Swift/C imports; `:resources` exposes the bundle. Selection follows
 the Bazel Apple platform/CPU and compilation mode (`opt` selects Release,

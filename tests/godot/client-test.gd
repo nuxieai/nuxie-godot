@@ -23,7 +23,7 @@ class Bridge extends RefCounted:
 		java_checks += 1
 		return method in ["dispatch", "pop_message"]
 	func snapshot(revision: String = "1") -> Dictionary:
-		return {"identityGeneration": generation, "revision": revision, "state": "ready", "all": {"premium": {"allowed": true, "balance": null, "type": "boolean", "unlimited": true}}}
+		return {"identityGeneration": generation, "revision": revision, "state": "ready", "all": {"premium": {"featureId": "premium", "allowed": true, "isMetered": false, "balance": null, "unlimited": false, "endsAtMs": null, "staleAtMs": null}}}
 	func event(name: String, payload: Dictionary, attached: String = "") -> void:
 		messages.append(JSON.stringify({"session": session if attached.is_empty() else attached, "name": name, "payload": payload}))
 	func dispatch(raw: String) -> void:
@@ -54,10 +54,14 @@ class Bridge extends RefCounted:
 				event("features", snapshot("3"))
 				result = snapshot("2")
 			"hasFeature":
-				result = {"allowed": false, "balance": 0, "type": "metered", "unlimited": false}
-			"consumeFeature":
+				result = {"featureId": args.featureId, "allowed": false, "isMetered": true, "balance": 0, "unlimited": false, "endsAtMs": null, "staleAtMs": null}
+			"spendFeature":
 				var command: Dictionary = JSON.parse_string(args.options)
-				result = {"customerId": customer, "featureId": args.featureId, "operationId": command.operationId, "quantity": command.quantity, "occurredAtMs": null, "accepted": true, "code": "ok", "balance": 0, "unlimited": false, "active": false, "idempotentReplay": false}
+				result = {"featureId": args.featureId, "operation": command.operation, "amount": command.amount, "spent": true, "reason": null, "balance": 0, "unlimited": false}
+			"refreshFeatures":
+				result = {"all": snapshot().all}
+			"navigate":
+				result = {"handled": true}
 		messages.append(JSON.stringify({"requestId": request.requestId} if malformed else {"requestId": request.requestId, "result": JSON.stringify(result) if result is Dictionary else result}))
 	func pop_message() -> String:
 		return messages.pop_front() if not messages.is_empty() else ""
@@ -143,14 +147,17 @@ func _run() -> void:
 	check(client.get_feature_snapshot().revision == "3", "Newest snapshot preceding identity completion retained")
 	check(client.get_feature_snapshot().customer_id == "player", "Coherent snapshot customer")
 	var denied := await client.check_feature("energy")
-	check(denied.ok and not denied.value.allowed, "Denial is a successful query")
+	check(denied.ok and not denied.value.allowed and denied.value.is_metered and denied.value.feature_id == "energy", "Denial is a successful query")
 	check(client.get_feature_state("premium").access.allowed, "Scoped query does not replace global snapshot")
 	var command := NuxieFeatureCommand.new()
-	command.operation_id = "persisted-action"
-	var spent := await client.consume_feature("energy", command)
-	check(spent.ok and spent.value.accepted and not spent.value.active, "Last unit is a successful spend")
-	command.quantity = 0
-	check(not (await client.consume_feature("energy", command)).ok, "Reject zero quantity")
+	command.operation = "persisted-action"
+	var spent := await client.spend_feature("energy", command)
+	check(spent.ok and spent.value.spent and spent.value.balance == 0 and spent.value.operation == "persisted-action", "Last unit is a successful spend")
+	command.amount = 0
+	check(not (await client.spend_feature("energy", command)).ok, "Reject zero amount")
+	check((await client.refresh_features()).ok, "Refresh features")
+	check((await client.navigate("https://example.com/offer")).ok, "Navigate routes URL")
+	check(not (await client.navigate("")).ok, "Reject empty navigate URL")
 	check(Wire.compare("18446744073709551615", "9223372036854775807") > 0, "Exact unsigned comparison")
 	check(not Wire.decimal("18446744073709551616"), "Reject overflow")
 	check(not Wire.valid_json({"value": INF}), "Reject nonfinite JSON")

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MAX_QUANTITY: int = 9007199254740991
+const MAX_INT32: int = 2147483647
 
 static func valid_json(value: Variant, depth: int = 0) -> bool:
 	if depth > 32:
@@ -44,8 +45,13 @@ static func object(value: Variant) -> Dictionary:
 		value = JSON.parse_string(value)
 	return value if value is Dictionary else {}
 
+static func whole_number(value: Variant) -> bool:
+	if value is int:
+		return true
+	return value is float and is_finite(value) and floor(value) == value
+
 static func access(data: Dictionary) -> bool:
-	return data.get("allowed") is bool and data.get("unlimited") is bool and data.get("type") in ["boolean", "metered", "creditSystem"] and (data.get("balance") == null or ((data.balance is float or data.balance is int) and is_finite(data.balance)))
+	return data.get("featureId") is String and data.get("allowed") is bool and data.get("isMetered") is bool and data.get("unlimited") is bool and (data.get("balance") == null or whole_number(data.balance)) and (data.get("endsAtMs") == null or whole_number(data.endsAtMs)) and (data.get("staleAtMs") == null or whole_number(data.staleAtMs))
 
 static func snapshot(data: Dictionary) -> bool:
 	if not decimal(data.get("identityGeneration")) or not decimal(data.get("revision")) or not data.get("state") in ["unknown", "ready", "reconciling"] or not data.get("all") is Dictionary:
@@ -58,5 +64,5 @@ static func snapshot(data: Dictionary) -> bool:
 static func identity(data: Dictionary) -> bool:
 	return data.get("distinctId") is String and not data.distinctId.is_empty() and data.get("anonymousId") is String and not data.anonymousId.is_empty() and data.get("isIdentified") is bool
 
-static func receipt(data: Dictionary, feature: String, operation: String, quantity: int) -> bool:
-	return data.get("featureId") == feature and data.get("operationId") == operation and data.get("quantity") == quantity and data.get("customerId") is String and not data.customerId.is_empty() and data.get("accepted") is bool and data.get("code") is String and data.get("unlimited") is bool and data.get("active") is bool and data.get("idempotentReplay") is bool and (data.get("occurredAtMs") == null or ((data.occurredAtMs is float or data.occurredAtMs is int) and is_finite(data.occurredAtMs))) and (data.get("balance") == null or ((data.balance is float or data.balance is int) and is_finite(data.balance)))
+static func receipt(data: Dictionary, feature: String, operation: String, amount: int) -> bool:
+	return data.get("featureId") == feature and data.get("operation") == operation and whole_number(data.get("amount")) and int(data.amount) == amount and data.get("spent") is bool and (data.get("reason") == null or data.get("reason") is String) and whole_number(data.get("balance")) and data.get("unlimited") is bool

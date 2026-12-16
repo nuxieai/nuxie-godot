@@ -86,12 +86,12 @@ def prepare(root, sdks, configuration='Debug', android_output=None, ios_platform
                 output = android_output or native / 'artifacts/android'
                 command = [sys.executable, str(producer), 'prepare', '--output', str(output),
                            '--maven-version', '0.2.0-' + pins[sdk]['revision']]
-            environment = None
+            environment = dict(os.environ, NUX_RUNTIME_USE_LOCAL='0', NUX_MACHINE_USE_LOCAL='0')
             if approval is not None:
                 from native_producer_policy import verify
                 verify(source, sdk, pins[sdk], approval)
                 command[1:1] = ['-I', '-B']
-                environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+                environment['PYTHONDONTWRITEBYTECODE'] = '1'
             subprocess.run(command, cwd=source, env=environment, check=True)
             manifest = Path(output) / 'sdk-artifacts.json'
             if approval is not None:

@@ -1,6 +1,6 @@
 # Nuxie for Godot
 
-**1.0.0 · Godot 4.7.2 · iOS and Android**
+**0.11.0 · Godot 4.7.2 · iOS and Android**
 
 Bring native Experiences, purchases and feature access into your Godot game—with one addon for iOS and Android.
 
@@ -10,7 +10,7 @@ Local API checks pass on both platforms, including repeated iOS warm starts. Loc
 
 ## Install once, export to both platforms
 
-1. Use the prepared [`nuxie-godot-1.0.0.zip`](https://github.com/nuxieai/nuxie-godot/releases/download/v1.0.0/nuxie-godot-1.0.0.zip) and extract `addons/nuxie` into your project. From a source checkout, run `python3 scripts/prepare-native.py` and `python3 scripts/pack.py` on macOS to produce it in `dist/`. See the [build guide](docs/integration-guide.md) for toolchain setup.
+1. Use the prepared [`nuxie-godot-0.11.0.zip`](https://github.com/nuxieai/nuxie-godot/releases/download/v0.11.0/nuxie-godot-0.11.0.zip) and extract `addons/nuxie` into your project. From a source checkout, run `python3 scripts/prepare-native.py` and `python3 scripts/pack.py` on macOS to produce it in `dist/`. See the [build guide](docs/integration-guide.md) for toolchain setup.
 2. Enable **Nuxie** in **Project → Project Settings → Plugins**. It registers the persistent `Nuxie` autoload and checks the native artifacts.
 3. For Android, install the matching Android build template and enable Gradle builds in the export preset. For iOS, enable the staged **NuxieGodot** plugin in the iOS export preset and use the matching export templates.
 
@@ -46,7 +46,7 @@ func _ready() -> void:
         push_error(event.error.message)
 ```
 
-Use public platform keys from the same Nuxie app. Server credentials never belong in your game. Production, warning logging, device locale and native billing are the defaults.
+Use public platform keys from the same Nuxie app. Server credentials never belong in your game. Production, warning logging, experiences enabled, and native billing are the defaults.
 
 Nuxie persists across scene changes. Configure once; equivalent concurrent calls share initialization, including the initial identity query. Configuration succeeds after both setup and identity hydration succeed. Feature readiness is reported separately through feature snapshots.
 
@@ -82,13 +82,12 @@ func _update_access() -> void:
 
 Signals arrive on the Godot main thread. Disconnect when a scene leaves the tree, including scenes you retain for later reuse. Changing scenes does not shut down Nuxie.
 
-## Check an entity
+## Check a feature
 
 ```gdscript
 var query := NuxieFeatureQuery.new()
-query.entity_id = "character-7"
 query.required_balance = 1
-query.policy = NuxieFeatureQuery.Policy.REMOTE
+query.refresh = true
 
 var result: NuxieFeatureResult = await Nuxie.check_feature("energy", query)
 if result.ok:
@@ -97,7 +96,7 @@ else:
     push_error(result.error.message)
 ```
 
-Queries default to cache-first. Select remote when you need a fresh authoritative query. Entity queries use that entity's assigned grants and do not overwrite the global feature snapshot.
+Queries return immediately from cached facts by default. Set `refresh = true` when you need a fresh authoritative sync.
 
 ## Spend safely, including after a retry
 
@@ -106,21 +105,20 @@ Save an operation ID with your game action before spending. Pass that same ID ev
 ```gdscript
 func spend_energy(saved_action_id: String) -> bool:
     var command := NuxieFeatureCommand.new()
-    command.operation_id = saved_action_id
-    command.entity_id = "character-7"
-    command.quantity = 1
+    command.operation = saved_action_id
+    command.amount = 1
 
-    var result: NuxieUsageResult = await Nuxie.consume_feature("energy", command)
+    var result: NuxieUsageResult = await Nuxie.spend_feature("energy", command)
     if not result.ok:
         push_error(result.error.message)
         return false
 
-    return result.value.accepted
+    return result.value.spent
 ```
 
-Native delivery is durable. A retry with the same ID returns the original decision; a new ID means a new spend. Your game must also make the resulting action idempotent. A lost response is not proof that a debit failed.
+Native delivery is durable. A retry with the same operation ID is idempotent on the server; a new ID means a new spend. Your game must also make the resulting action idempotent. A lost response is not proof that a debit failed.
 
-Check `accepted`, not `active`: consuming the final unit can succeed while leaving no usable balance. Receipts preserve the original customer, feature, operation, quantity, decision time and replay indicator. Some older native receipts have no decision timestamp. The current native consumption APIs do not accept usage metadata; attach game context to a separate event when needed. Quantities and required balances must be positive integers at most 2^53−1; balances can be fractional.
+Check `spent` on the returned `NuxieUsageReceipt`. Amounts and required balances are positive 32-bit integers; remaining balances are exact integers.
 
 ## Show an Experience and handle its actions
 
@@ -134,7 +132,7 @@ if not result.ok:
 
 Completion acknowledges native event acceptance. Audience rules and Journey behavior determine what happens next; completion does not promise that a screen appeared.
 
-Connect `Nuxie.app_action_received` to handle authored actions in your game. The typed action includes its name, payload, and Experience/Journey context. Connect `Nuxie.activity_received` for native lifecycle activity. Use `await Nuxie.dismiss()` when your game requests dismissal.
+Connect `Nuxie.app_action_received` to handle authored actions in your game. The typed action includes its name, payload, and Experience context (`experience_id` and `experience_version`). Use `await Nuxie.dismiss()` when your game requests dismissal, or `await Nuxie.navigate(url)` to route deep links to a presented Experience.
 
 Your game owns pause, audio and input. The Lab demonstrates preserving an existing pause state through native screen transitions and restoring it after dismissal, including Journey exit. The Nuxie dispatcher continues through SceneTree pause; platform overlay behavior must be qualified on the mobile player.
 
@@ -148,11 +146,9 @@ Preserve the exact selected product/offer and transaction context. External mode
 
 Continue observing features after checkout. A successful purchase callback alone is not an access grant.
 
-## Account and locale changes
+## Account changes
 
 `await Nuxie.get_identity()` returns the coherent current identity in a `NuxieIdentityResult`. `await Nuxie.reset()` signs out and rotates the anonymous identity; observations from the previous customer are invalidated.
-
-`await Nuxie.set_locale("fr_FR")` overrides the locale. An empty string returns to the device setting. The change follows native synchronization timing and does not promise an immediate profile refresh.
 
 ## Explore the SDK Lab
 

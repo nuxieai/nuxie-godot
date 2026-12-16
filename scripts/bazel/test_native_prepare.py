@@ -27,12 +27,17 @@ class NativePreparationTests(unittest.TestCase):
         producer = self.upstream / 'scripts/bazel/sdk.py'
         producer.parent.mkdir(parents=True)
         producer.write_text('''import json
+import os
 from pathlib import Path
 import sys
 args = sys.argv[1:]
 out = Path(args[args.index('--output') + 1])
 out.mkdir(parents=True, exist_ok=True)
 (out / 'invocation.json').write_text(json.dumps(args))
+(out / 'env.json').write_text(json.dumps({
+    'NUX_RUNTIME_USE_LOCAL': os.environ.get('NUX_RUNTIME_USE_LOCAL'),
+    'NUX_MACHINE_USE_LOCAL': os.environ.get('NUX_MACHINE_USE_LOCAL'),
+}))
 ''')
         (self.upstream / 'SDK.txt').write_text('original SDK source\n')
         self.git('add', '.', cwd=self.upstream)
@@ -45,13 +50,16 @@ out.mkdir(parents=True, exist_ok=True)
         return subprocess.check_output(['git', *arguments], cwd=cwd, text=True, stderr=subprocess.DEVNULL)
 
     def test_clean_source_and_maven_products_belong_to_downstream(self):
-        prepare(self.root, ['android'])
+        with patch.dict(os.environ, {'NUX_RUNTIME_USE_LOCAL': '1', 'NUX_MACHINE_USE_LOCAL': '1'}):
+            prepare(self.root, ['android'])
         source = self.root / '.native/android'
         self.assertEqual(self.git('rev-parse', 'HEAD', cwd=source).strip(), self.revision)
         output = self.root / '.native/artifacts/android'
         args = json.loads((output / 'invocation.json').read_text())
         self.assertIn('0.2.0-' + self.revision, args)
         self.assertIn(str(output), args)
+        env = json.loads((output / 'env.json').read_text())
+        self.assertEqual(env, {'NUX_RUNTIME_USE_LOCAL': '0', 'NUX_MACHINE_USE_LOCAL': '0'})
         self.assertFalse((self.upstream / '.native').exists())
 
     def test_modified_native_source_is_preserved(self):

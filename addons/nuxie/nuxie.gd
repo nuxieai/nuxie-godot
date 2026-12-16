@@ -4,7 +4,6 @@ extends Node
 signal status_changed(status: NuxieStatus)
 signal identity_changed(identity: NuxieIdentity)
 signal features_changed(snapshot: NuxieFeatureSnapshot)
-signal activity_received(activity: NuxieActivity)
 signal app_action_received(action: NuxieAppAction)
 signal error_received(error: NuxieError)
 
@@ -71,7 +70,7 @@ func configure(options: NuxieOptions) -> NuxieResult:
 	var key := options.ios_api_key if platform == "iOS" else options.android_api_key
 	if key.strip_edges().is_empty() or options.environment not in [0, 1] or options.log_level < 0 or options.log_level > 5 or options.billing == null:
 		return _failure("invalidArgument", "Supply a platform public API key and valid options")
-	var config := {"contract": 1, "apiKey": key, "environment": "development" if options.environment == NuxieOptions.EnvironmentKind.DEVELOPMENT else "production", "logLevel": ["warning", "debug", "info", "error", "none", "verbose"][options.log_level], "localeIdentifier": null if options.locale.is_empty() else options.locale, "externalBilling": options.billing.controller != null, "purchaseHandlingMode": "observer" if options.billing.controller != null else "full"}
+	var config := {"contract": 1, "apiKey": key, "environment": "development" if options.environment == NuxieOptions.EnvironmentKind.DEVELOPMENT else "production", "logLevel": ["warning", "debug", "info", "error", "none", "verbose"][options.log_level], "experiencesEnabled": options.experiences_enabled, "externalBilling": options.billing.controller != null, "purchaseHandlingMode": "observer" if options.billing.controller != null else "full"}
 	if _status in [NuxieStatus.Kind.CONFIGURING, NuxieStatus.Kind.READY]:
 		if config != _configuration or options.billing.controller != _controller:
 			return _failure("alreadyConfigured", "Shutdown before changing configuration")
@@ -245,16 +244,21 @@ func trigger(event_name: String, properties: Dictionary = {}) -> NuxieResult:
 func dismiss() -> NuxieResult:
 	return _ack(await _command("dismiss", {}))
 
-func set_locale(locale: String = "") -> NuxieResult:
-	return _ack(await _command("setLocaleIdentifier", {"locale": null if locale.is_empty() else locale}))
+func navigate(url: String) -> NuxieResult:
+	if url.strip_edges().is_empty():
+		return _failure("invalidArgument", "Navigation URL is required")
+	return _ack(await _command("navigate", {"url": url}))
+
+func refresh_features() -> NuxieResult:
+	return _ack(await _command("refreshFeatures", {}))
 
 func check_feature(feature_id: String, query: NuxieFeatureQuery = null) -> NuxieFeatureResult:
 	if query == null:
 		query = NuxieFeatureQuery.new()
-	if feature_id.strip_edges().is_empty() or query.required_balance < 1 or query.required_balance > Wire.MAX_QUANTITY or query.policy not in [0, 1]:
+	if feature_id.strip_edges().is_empty() or query.required_balance < 1 or query.required_balance > Wire.MAX_INT32:
 		return NuxieFeatureResult.new(null, NuxieError.new("invalidArgument", "Invalid feature query"))
 	var epoch := _identity_epoch
-	var response: Dictionary = await _command("hasFeature", {"featureId": feature_id, "options": JSON.stringify({"requiredBalance": query.required_balance, "entityId": null if query.entity_id.is_empty() else query.entity_id, "policy": "remote" if query.policy == NuxieFeatureQuery.Policy.REMOTE else "cacheFirst"})})
+	var response: Dictionary = await _command("hasFeature", {"featureId": feature_id, "options": JSON.stringify({"requiredBalance": query.required_balance, "refresh": query.refresh})})
 	var failure := _error(response)
 	var data := Wire.object(response.get("result"))
 	if epoch != _identity_epoch:
@@ -263,15 +267,15 @@ func check_feature(feature_id: String, query: NuxieFeatureQuery = null) -> Nuxie
 		failure = NuxieError.new("invalidResponse", "Invalid feature access response")
 	return NuxieFeatureResult.new(NuxieFeatureAccess.new(data) if failure == null else null, failure)
 
-func consume_feature(feature_id: String, command: NuxieFeatureCommand) -> NuxieUsageResult:
-	if feature_id.strip_edges().is_empty() or command == null or command.operation_id.strip_edges().is_empty() or command.quantity < 1 or command.quantity > Wire.MAX_QUANTITY:
-		return NuxieUsageResult.new(null, NuxieError.new("invalidArgument", "Feature, durable operation ID and positive integer quantity are required"))
-	var operation := command.operation_id
-	var quantity := command.quantity
-	var response: Dictionary = await _command("consumeFeature", {"featureId": feature_id, "options": JSON.stringify({"operationId": operation, "quantity": quantity, "entityId": null if command.entity_id.is_empty() else command.entity_id})})
+func spend_feature(feature_id: String, command: NuxieFeatureCommand) -> NuxieUsageResult:
+	if feature_id.strip_edges().is_empty() or command == null or command.operation.strip_edges().is_empty() or command.amount < 1 or command.amount > Wire.MAX_INT32:
+		return NuxieUsageResult.new(null, NuxieError.new("invalidArgument", "Feature, durable operation ID and positive integer amount are required"))
+	var operation := command.operation
+	var amount := command.amount
+	var response: Dictionary = await _command("spendFeature", {"featureId": feature_id, "options": JSON.stringify({"operation": operation, "amount": amount})})
 	var failure := _error(response)
 	var data := Wire.object(response.get("result"))
-	if failure == null and not Wire.receipt(data, feature_id, operation, quantity):
+	if failure == null and not Wire.receipt(data, feature_id, operation, amount):
 		failure = NuxieError.new("invalidResponse", "Receipt did not match the requested operation; retry the same ID")
 	return NuxieUsageResult.new(NuxieUsageReceipt.new(data) if failure == null else null, failure)
 
@@ -331,9 +335,6 @@ func _receive(raw: Variant) -> void:
 					_buffered = payload.duplicate(true)
 			else:
 				_admit(payload)
-		"activity":
-			if payload.get("name") is String:
-				activity_received.emit(NuxieActivity.new(payload))
 		"appAction":
 			if payload.get("name") is String and payload.get("experience") is Dictionary:
 				app_action_received.emit(NuxieAppAction.new(payload))
