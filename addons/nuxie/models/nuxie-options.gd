@@ -8,5 +8,5 @@ enum LogLevel { WARNING, DEBUG, INFO, ERROR, NONE, VERBOSE }
 @export var android_api_key: String = ""
 @export var environment: EnvironmentKind = EnvironmentKind.PRODUCTION
 @export var log_level: LogLevel = LogLevel.WARNING
-@export var locale: String = ""
+@export var experiences_enabled: bool = true
 var billing: NuxieBilling = NuxieBilling.new()

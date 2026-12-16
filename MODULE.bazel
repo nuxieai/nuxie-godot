@@ -1,4 +1,4 @@
-module(name = "nuxie_godot", version = "1.0.0")
+module(name = "nuxie_godot", version = "0.11.0")
 
 
 bazel_dep(name = "platforms", version = "1.0.0")
@@ -39,7 +39,28 @@ use_repo(sdk, "androidsdk")
 register_toolchains("@androidsdk//:sdk-toolchain", "@androidsdk//:all")
 
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
-# Match the native SDK's resource-tool classpath without changing SDK Maven APIs.
+# Match the native SDK's resource-tool classpath without changing SDK Maven APIs,
+# and route rules_android Maven fetches through Google's Central mirror to avoid 429s.
+maven.install(
+    name = "rules_android_maven",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["nuxie_godot", "rules_android"],
+    repositories = [
+        "https://maven.google.com",
+        "https://maven-central.storage-download.googleapis.com/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
+maven.install(
+    name = "android_ide_common_30_1_3",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["nuxie_godot", "rules_android"],
+    repositories = [
+        "https://maven.google.com",
+        "https://maven-central.storage-download.googleapis.com/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
 use_repo(maven, "rules_android_maven")
 maven.override(
     name = "android_ide_common_30_1_3",

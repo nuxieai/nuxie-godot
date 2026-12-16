@@ -33,8 +33,7 @@ let package = Package(
     ),
     .testTarget(
       name: "NuxieGodotBridgeTests",
-      dependencies: ["NuxieGodotBridge"],
-      resources: [.copy("native-v3")]
+      dependencies: ["NuxieGodotBridge"]
     )
   ],
   swiftLanguageModes: [.v5]

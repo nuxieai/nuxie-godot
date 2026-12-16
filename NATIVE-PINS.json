@@ -1,13 +1,13 @@
 {
-  "version": "1.0.0",
+  "version": "0.11.0",
   "contract": 1,
   "godot": "4.7.2",
   "ios": {
     "repository": "https://github.com/nuxieai/nuxie-ios.git",
-    "revision": "5d2f592bf6a3f29a7cdd406ab5c7fd77e2fe9773"
+    "revision": "7366c7cac09ba0b0cade666b357fb02a5bb356c0"
   },
   "android": {
     "repository": "https://github.com/nuxieai/nuxie-android.git",
-    "revision": "06c78d2b4993a077b0ecadc3ccf21303bd1f6406"
+    "revision": "bc7cadb0c93dc22c326ee4acdaa864326af1ca95"
   }
 }

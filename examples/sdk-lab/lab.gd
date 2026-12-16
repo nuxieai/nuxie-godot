@@ -25,7 +25,6 @@ func _ready() -> void:
 	_score = int(_read_json("user://progress.json").get("score", 0))
 	_build_ui()
 	Nuxie.features_changed.connect(_features_changed)
-	Nuxie.activity_received.connect(_activity_received)
 	Nuxie.app_action_received.connect(_app_action_received)
 	Nuxie.error_received.connect(_error_received)
 	_features_changed(Nuxie.get_feature_snapshot())
@@ -39,7 +38,6 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Nuxie.features_changed.disconnect(_features_changed)
-	Nuxie.activity_received.disconnect(_activity_received)
 	Nuxie.app_action_received.disconnect(_app_action_received)
 	Nuxie.error_received.disconnect(_error_received)
 	if _owns_pause:
@@ -84,7 +82,7 @@ func _build_ui() -> void:
 	settings_panel.visible = false
 	_button(column, "Development settings", func() -> void: settings_panel.visible = not settings_panel.visible)
 	column.add_child(settings_panel)
-	for field: String in ["iosApiKey", "androidApiKey", "customerId", "featureId", "entityA", "entityB", "triggerEvent"]:
+	for field: String in ["iosApiKey", "androidApiKey", "customerId", "featureId", "triggerEvent"]:
 		var input := LineEdit.new()
 		input.placeholder_text = field
 		input.text = str(_settings.get(field, ""))
@@ -145,15 +143,14 @@ func _connect_sdk() -> bool:
 		await get_tree().process_frame
 	var ready := _record("Feature authority ready", Nuxie.get_feature_snapshot().kind == NuxieFeatureState.Kind.READY)
 	if ready:
-		var access := await _query(_settings.get("entityA", ""))
+		var access := await _query(true)
 		if access.ok:
 			_energy.text = "Energy %s  ·  Score %d" % [str(access.value.balance), _score]
 	return ready
 
-func _query(entity: String) -> NuxieFeatureResult:
+func _query(refresh: bool = false) -> NuxieFeatureResult:
 	var query := NuxieFeatureQuery.new()
-	query.entity_id = entity
-	query.policy = NuxieFeatureQuery.Policy.REMOTE
+	query.refresh = refresh
 	return await Nuxie.check_feature(_settings.get("featureId", ""), query)
 
 func _run_checks() -> void:
@@ -168,34 +165,28 @@ func _run_checks() -> void:
 	if not _result("Read identity", identity):
 		_finish_checks()
 		return
-	var first := await _query(_settings.get("entityA", ""))
-	var other := await _query(_settings.get("entityB", ""))
-	if not _result("Query entity A", first) or not _result("Query entity B", other):
+	var first := await _query(true)
+	if not _result("Query feature", first):
 		_finish_checks()
 		return
 	if not _record("Disposable metered grant", first.value.allowed and not first.value.unlimited and first.value.balance != null):
 		_finish_checks()
 		return
 	var command := NuxieFeatureCommand.new()
-	command.entity_id = _settings.get("entityA", "")
-	command.operation_id = "godot-lab-" + Crypto.new().generate_random_bytes(16).hex_encode()
-	_write_json("user://pending-action.json", {"operationId": command.operation_id, "customerId": identity.value.distinct_id, "featureId": _settings.get("featureId"), "entityId": command.entity_id})
-	var receipt := await Nuxie.consume_feature(_settings.get("featureId", ""), command)
-	if not _result("Consume", receipt):
+	command.operation = "godot-lab-" + Crypto.new().generate_random_bytes(16).hex_encode()
+	_write_json("user://pending-action.json", {"operation": command.operation, "customerId": identity.value.distinct_id, "featureId": _settings.get("featureId")})
+	var receipt := await Nuxie.spend_feature(_settings.get("featureId", ""), command)
+	if not _result("Spend", receipt):
 		_finish_checks()
 		return
-	_record("Accepted original receipt", receipt.value.accepted and receipt.value.operation_id == command.operation_id and receipt.value.customer_id == identity.value.distinct_id and receipt.value.quantity == 1)
-	var replay := await Nuxie.consume_feature(_settings.get("featureId", ""), command)
+	_record("Accepted original receipt", receipt.value.spent and receipt.value.operation == command.operation and receipt.value.amount == 1)
+	var replay := await Nuxie.spend_feature(_settings.get("featureId", ""), command)
 	if _result("Retry same operation", replay):
-		_record("Original decision preserved", replay.value.idempotent_replay and replay.value.accepted == receipt.value.accepted and replay.value.balance == receipt.value.balance and replay.value.occurred_at_ms == receipt.value.occurred_at_ms)
-	var after := await _query(command.entity_id)
-	var other_after := await _query(_settings.get("entityB", ""))
-	if _result("Query debited entity", after):
+		_record("Original decision preserved", replay.value.spent == receipt.value.spent and replay.value.balance == receipt.value.balance)
+	var after := await _query(true)
+	if _result("Query debited feature", after):
 		_record("Exactly one debit", after.value.balance == first.value.balance - 1)
-	if _result("Query isolated entity", other_after):
-		_record("Entity B unchanged", other_after.value.balance == other.value.balance)
-	_result("Locale override", await Nuxie.set_locale("fr_FR"))
-	_result("Device locale", await Nuxie.set_locale())
+	_result("Refresh features", await Nuxie.refresh_features())
 	_result("Reset", await Nuxie.reset())
 	var reset_identity := await Nuxie.get_identity()
 	if _result("Anonymous identity", reset_identity):
@@ -222,7 +213,7 @@ func _play_turn() -> void:
 		return
 	var pending := _read_json("user://game-action.json")
 	if pending.is_empty():
-		pending = {"id": Crypto.new().generate_random_bytes(16).hex_encode(), "customer": identity.value.distinct_id, "feature": _settings.get("featureId"), "entity": _settings.get("entityA")}
+		pending = {"id": Crypto.new().generate_random_bytes(16).hex_encode(), "customer": identity.value.distinct_id, "feature": _settings.get("featureId")}
 		if not _write_json("user://game-action.json", pending):
 			_note("Could not save this turn. No energy was spent.")
 			_running = false
@@ -232,14 +223,9 @@ func _play_turn() -> void:
 		_running = false
 		return
 	var command := NuxieFeatureCommand.new()
-	command.operation_id = pending.id
-	command.entity_id = pending.entity
-	var result := await Nuxie.consume_feature(pending.feature, command)
-	if result.ok and result.value.customer_id != pending.customer:
-		_note("Receipt customer does not match saved turn. Preserving it for recovery.")
-		_running = false
-		return
-	if _result("Play turn", result) and result.value.accepted:
+	command.operation = pending.id
+	var result := await Nuxie.spend_feature(pending.feature, command)
+	if _result("Play turn", result) and result.value.spent:
 		var progress := _read_json("user://progress.json")
 		if progress.get("lastAction") != pending.id:
 			progress = {"lastAction": pending.id, "score": int(progress.get("score", 0)) + 1}
@@ -259,38 +245,6 @@ func _features_changed(_snapshot: NuxieFeatureSnapshot) -> void:
 	var state := Nuxie.get_feature_state(_settings.get("featureId", "energy"))
 	_state.text = ["Waiting for access", "Reconciling access", "Connected · native authority"][state.kind]
 	_action.disabled = state.kind == NuxieFeatureState.Kind.UNKNOWN or _owns_pause
-
-func _activity_received(activity: NuxieActivity) -> void:
-	_note("Activity: " + activity.name)
-	var journey: String = str(activity.properties.get("journey_id", ""))
-	if activity.name == "journey_completed":
-		for key: String in _screens.keys():
-			if key.begins_with(journey + ":"):
-				_screens.erase(key)
-		if _screens.is_empty() and _owns_pause:
-			get_tree().paused = _saved_pause
-			_owns_pause = false
-		_features_changed(Nuxie.get_feature_snapshot())
-		return
-	var screen_id: String = str(activity.properties.get("screen_id", ""))
-	if screen_id.is_empty():
-		return
-	var screen := journey + ":" + screen_id
-	if activity.name == "screen_shown":
-		if not _owns_pause:
-			_saved_pause = get_tree().paused
-			_owns_pause = true
-		_screens[screen] = true
-		get_tree().paused = true
-	elif activity.name == "screen_dismissed":
-		_screens.erase(screen)
-		var revealed: String = str(activity.properties.get("revealing_screen_id", ""))
-		if not revealed.is_empty():
-			_screens[journey + ":" + revealed] = true
-		if _screens.is_empty() and _owns_pause:
-			get_tree().paused = _saved_pause
-			_owns_pause = false
-	_features_changed(Nuxie.get_feature_snapshot())
 
 func _app_action_received(action: NuxieAppAction) -> void:
 	_note("APP ACTION: " + action.name + " " + JSON.stringify(action.payload))
