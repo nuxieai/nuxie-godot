@@ -65,7 +65,7 @@ class PipelineTests(unittest.TestCase):
             self.assertLess(steps[0]['command'].index('ci.sh --platform android'), steps[0]['command'].index('lane_artifacts.py export'))
             self.assertEqual(steps[1]['depends_on'], 'godot-android')
             download = next(line for line in steps[1]['command'].splitlines() if line.startswith('buildkite-agent artifact download'))
-            self.assertEqual(download, 'buildkite-agent artifact download "output/pipeline/android-products/**/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"')
+            self.assertEqual(download, 'buildkite-agent artifact download "output/pipeline/android-products/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"')
             self.assertLess(steps[1]['command'].index('lane_artifacts.py restore'), steps[1]['command'].index('ci.sh --platform ios'))
 
     def test_activation_rejects_policy_fallback_or_invalid_values(self):
