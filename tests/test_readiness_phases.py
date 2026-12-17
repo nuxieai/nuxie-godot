@@ -23,3 +23,16 @@ class ReadinessPhaseTests(unittest.TestCase):
 
     def test_portable_phase_does_not_prepare_native_products(self):
         self.assertEqual(self.execute('portable'),[['portable']])
+
+    def test_portable_resolves_staged_linux_godot_when_unset(self):
+        import json,os,shutil,tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'NATIVE-PINS.json').write_text(json.dumps({'godot':'4.7.2'}))
+            staged=root/'.native/tools/Godot_v4.7.2-stable_linux.x86_64'
+            staged.parent.mkdir(parents=True)
+            staged.write_text('binary')
+            runs=[]
+            with patch.object(check,'ROOT',root),patch.dict(os.environ,{'GODOT_BIN':''}),patch.object(shutil,'which',return_value=None),patch.object(check.subprocess,'check_output',return_value='4.7.2.stable.official'),patch.object(check,'run',side_effect=runs.append):
+                check.portable()
+            self.assertEqual(runs[1][0],str(staged))

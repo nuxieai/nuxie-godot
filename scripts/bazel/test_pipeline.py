@@ -61,6 +61,8 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(steps[2]['command'].splitlines()[-1], 'python3 scripts/check-ios.py')
             self.assertTrue(all('depends_on' not in step for step in steps))
         if SDK == 'godot':
+            self.assertIn('bash scripts/ci.sh --platform android', steps[0]['command'].splitlines())
+            self.assertLess(steps[0]['command'].index('ci.sh --platform android'), steps[0]['command'].index('lane_artifacts.py export'))
             self.assertEqual(steps[1]['depends_on'], 'godot-android')
             download = next(line for line in steps[1]['command'].splitlines() if line.startswith('buildkite-agent artifact download'))
             self.assertEqual(download, 'buildkite-agent artifact download "output/pipeline/android-products/**/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"')

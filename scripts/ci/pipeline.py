@@ -39,7 +39,7 @@ def pipeline(environment=None):
         document['steps'] = [
             lane(':android: Godot portable and Android confidence', 'godot-android', 'linux', [
                 'python3 scripts/ci/android-toolchain.py',
-                'python3 scripts/check.py --platform android',
+                'bash scripts/ci.sh --platform android',
                 'python3 scripts/bazel/lane_artifacts.py export --output output/pipeline/android-products']),
             lane(':apple: Godot Apple confidence and exact dual package', 'godot-apple', 'macos', [
                 'buildkite-agent artifact download "output/pipeline/android-products/**/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"',

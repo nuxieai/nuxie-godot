@@ -43,9 +43,10 @@ still runs both mobile platforms and portable behavior. Android readiness
 includes the pinned Godot/GDScript checks, Android bridge tests, independent
 Gradle lint, and Debug/Release preparation. The Mac runs Debug/Release Apple
 preparation, simulator bridge confidence and final dual-platform packaging.
-Linux requires a provisioned pinned Godot editor for portable confidence. The
-Mac retains its checksum-verified pinned Godot setup for the final Lab import;
-the split Mac path performs no Android setup or rebuild.
+Both Linux and Mac CI lanes reuse a matching `GODOT_BIN` or `godot` on
+`PATH`, or download and SHA-512 verify the pinned Godot editor into
+`.native/tools/` for portable checks and final Lab import; the split Mac path
+performs no Android setup or rebuild.
 
 The Android prerequisite exports `output/pipeline/android-products/` using
 `lane_artifacts.py export`. This transport inventory binds the exact Godot
@@ -66,15 +67,11 @@ fresh Lab. The split `ci.sh --platform ios` requires restored Android products,
 runs Apple readiness, packs both inventories and imports the fresh Lab.
 Canonical local qualification remains `python3 scripts/check.py`.
 
-Under runner policy2, native preparation requires the fixed root-issued public
-qualification at `/etc/nuxie/buildkite-native-producer-qualifications.json` on
-Linux or `/Library/NuxieBuildkite/native-producer-qualifications.json` on Mac.
-The receipt binds the exact canonical producer repository/revision, complete
-executing frontend/control hashes, and platform/profile/capability. Missing or
-mismatched approval rejects before checkout or producer execution; dirty,
-untracked or changed frontend bytes reject before the isolated child. Produced
-artifacts are independently checked against their exact native receipt. Safe
-supplied receipts still skip producer execution. No job-selected receipt path,
-automatic approval, pin update or cache eligibility is granted. Legacy readiness
-commands remain unchanged; actual native and installed-host qualification is
-still required before activating these source modes.
+Native preparation pins the exact `NATIVE-PINS.json` producer repositories and
+revisions, preserves modified native checkouts, disables local runtime
+overrides (`NUX_RUNTIME_USE_LOCAL=0` and `NUX_MACHINE_USE_LOCAL=0`), isolates
+the child Python invocation under `NUXIE_CI_RUNNER_POLICY_VERSION=2`, and
+verifies produced `sdk-artifacts.json` receipts and SHA-256 inventories via
+`native_artifacts.py`. Safe supplied receipts (`NUXIE_*_ARTIFACTS`) still skip
+producer execution while enforcing the same receipt verification. Legacy
+readiness commands remain unchanged.
