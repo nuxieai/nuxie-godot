@@ -29,7 +29,17 @@ public func nuxieGodotDispatch(_ pointer: UnsafePointer<CChar>) {
     }
     bridge!.invoke(method, arguments: arguments,
       resolve: { reply(["requestId": id, "result": $0 ?? NSNull()]) },
-      reject: { code, message, _ in reply(["requestId": id, "error": ["code": code, "message": message]]) })
+      reject: { code, message, error in
+        var payload: [String: Any] = ["code": code, "message": message]
+        if let info = error?.userInfo, info["isWebFunnelError"] as? Bool == true {
+          payload["isWebFunnelError"] = true
+          if let statusCode = info["statusCode"] { payload["statusCode"] = statusCode }
+          if let manageUrl = info["manageUrl"] { payload["manageUrl"] = manageUrl }
+          if let retryAfterMs = info["retryAfterMs"] { payload["retryAfterMs"] = retryAfterMs }
+          payload["isRetryable"] = info["isRetryable"] as? Bool ?? false
+        }
+        reply(["requestId": id, "error": payload])
+      })
   }
 }
 

@@ -66,3 +66,29 @@ static func identity(data: Dictionary) -> bool:
 
 static func receipt(data: Dictionary, feature: String, operation: String, amount: int) -> bool:
 	return data.get("featureId") == feature and data.get("operation") == operation and whole_number(data.get("amount")) and int(data.amount) == amount and data.get("spent") is bool and (data.get("reason") == null or data.get("reason") is String) and whole_number(data.get("balance")) and data.get("unlimited") is bool
+
+static func valid_scalars(data: Variant) -> bool:
+	if not data is Dictionary:
+		return false
+	for key: Variant in data:
+		if not key is String:
+			return false
+		var item: Variant = data[key]
+		match typeof(item):
+			TYPE_STRING, TYPE_BOOL:
+				pass
+			TYPE_INT:
+				if item < -MAX_QUANTITY or item > MAX_QUANTITY:
+					return false
+			TYPE_FLOAT:
+				if not is_finite(item):
+					return false
+			_:
+				return false
+	return true
+
+static func web_claim_redemption(data: Dictionary) -> bool:
+	return data.get("status") is String and data.get("outcome") is String and data.get("kind") is String
+
+static func web_breakout_session(data: Dictionary) -> bool:
+	return data.get("breakoutId") is String and not data.breakoutId.is_empty() and data.get("entryUrl") is String and not data.entryUrl.is_empty() and whole_number(data.get("expiresAtMs"))

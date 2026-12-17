@@ -18,6 +18,7 @@ class NuxieGodotPlugin(godot: Godot) : GodotPlugin(godot) {
       val current = bridge ?: NuxieGodotBridge(host, object : NuxieGodotBridge.Callback {
         override fun onMessage(message: String) { messages.add(message) }
       }).also { bridge = it }
+      current.updateActivity(host)
       current.dispatch(json)
     }
   }
