@@ -33,6 +33,13 @@ class ReadinessPhaseTests(unittest.TestCase):
             staged.parent.mkdir(parents=True)
             staged.write_text('binary')
             runs=[]
-            with patch.object(check,'ROOT',root),patch.dict(os.environ,{'GODOT_BIN':''}),patch.object(shutil,'which',return_value=None),patch.object(check.subprocess,'check_output',return_value='4.7.2.stable.official'),patch.object(check,'run',side_effect=runs.append):
+            def record(args, **kwargs):
+                env=kwargs.get('env')
+                if env is not None:
+                    self.assertTrue(Path(env['XDG_DATA_HOME']).is_dir())
+                    self.assertTrue(Path(env['XDG_CONFIG_HOME']).is_dir())
+                    self.assertTrue(Path(env['XDG_CACHE_HOME']).is_dir())
+                runs.append(args)
+            with patch.object(check,'ROOT',root),patch.dict(os.environ,{'GODOT_BIN':''}),patch.object(shutil,'which',return_value=None),patch.object(check.subprocess,'check_output',return_value='4.7.2.stable.official'),patch.object(check,'run',side_effect=record):
                 check.portable()
             self.assertEqual(runs[1][0],str(staged))

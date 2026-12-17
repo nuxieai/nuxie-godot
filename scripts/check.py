@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Readiness; default runs portable behavior and both native platform oracles."""
 import argparse
-from pathlib import Path
-import os
-import subprocess
 import json
+import os
+from pathlib import Path
 import shutil
+import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(args, cwd=ROOT):
-    result = subprocess.run(args, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=86400 if os.environ.get('_NUXIE_SDK_SNAPSHOT') == '1' else 900)
-    print(result.stdout)
+def run(args, cwd=ROOT, env=None):
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=86400 if os.environ.get('_NUXIE_SDK_SNAPSHOT') == '1' else 900)
+    print(result.stdout, flush=True)
     if result.returncode or 'SCRIPT ERROR:' in result.stdout:
         raise SystemExit('Check failed: ' + ' '.join(args))
 
@@ -31,10 +32,24 @@ def portable():
     if not version.startswith(pins['godot'] + '.stable.'):
         raise SystemExit('Use the pinned Godot editor: ' + pins['godot'])
     run(['python3', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'])
-    run([engine, '--headless', '--editor', '--path', str(ROOT), '--import'])
-    run([engine, '--headless', '--path', str(ROOT), '--script', 'tests/godot/client-test.gd'])
-    if (ROOT / 'examples/sdk-lab/addons/nuxie/native-pins.json').is_file():
-        run([engine, '--headless', '--editor', '--path', str(ROOT / 'examples/sdk-lab'), '--import'])
+    with tempfile.TemporaryDirectory(prefix='nuxie-godot-') as godot_home:
+        home_path = Path(godot_home)
+        data_home = home_path / 'data'
+        config_home = home_path / 'config'
+        cache_home = home_path / 'cache'
+        for directory in (data_home, config_home, cache_home):
+            directory.mkdir()
+        godot_env = dict(
+            os.environ,
+            HOME=godot_home,
+            XDG_DATA_HOME=str(data_home),
+            XDG_CONFIG_HOME=str(config_home),
+            XDG_CACHE_HOME=str(cache_home),
+        )
+        run([engine, '--headless', '--editor', '--path', str(ROOT), '--import'], env=godot_env)
+        run([engine, '--headless', '--path', str(ROOT), '--script', 'tests/godot/client-test.gd'], env=godot_env)
+        if (ROOT / 'examples/sdk-lab/addons/nuxie/native-pins.json').is_file():
+            run([engine, '--headless', '--editor', '--path', str(ROOT / 'examples/sdk-lab'), '--import'], env=godot_env)
 
 
 def main():
