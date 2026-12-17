@@ -55,6 +55,12 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   private var handledIntentKey: String? = null
   private val cachedBreakoutSessions = LinkedHashMap<String, WebBreakoutSession>()
   private val purchases = NuxiePurchaseDelegateBridge(emitEvent = { name, value -> scope.launch { send(name, value) } })
+  private val standalone = GodotNuxStandaloneBridge(
+    applicationContext = context,
+    scope = scope,
+    activityProvider = { activityReference.get() },
+    emitMessage = { message -> callback.onMessage(message) },
+  )
   private val listener = object : NuxieListener {
     override fun onAppActionRequested(sdk: Nuxie, action: AppAction) {
       scope.launch { send("appAction", action.toWire()) }
@@ -68,7 +74,7 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   fun invalidate() {
     application?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
     scope.launch {
-      snapshotJob?.cancel(); purchases.cancelPending("runtime_invalidated"); cachedBreakoutSessions.clear(); handledIntentKey = null
+      snapshotJob?.cancel(); purchases.cancelPending("runtime_invalidated"); cachedBreakoutSessions.clear(); handledIntentKey = null; standalone.cancelAll("runtime_invalidated")
       session = null
       if (owner.get() === this@NuxieGodotBridge) { owner.clear(); if (Nuxie.listener === listener) Nuxie.listener = null }
       scope.cancel()
@@ -95,6 +101,17 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
       val a = request.getJSONObject("arguments")
       val s = a.optString("session")
       when(request.getString("method")) {
+        "nuxPreload" -> runStandalone(promise) { standalone.preload(a.getString("sourceJson")); null }
+        "nuxPresent" -> runStandalone(promise) { standalone.present(a.getString("startPayloadJson")); null }
+        "nuxUpdateResources" -> runStandalone(promise) { standalone.updateResources(a.getString("sessionId"), a.getString("resourcesJson")); null }
+        "nuxSetColorScheme" -> runStandalone(promise) { standalone.setColorScheme(a.getString("sessionId"), a.getString("colorScheme")); null }
+        "nuxUpdateHandlers" -> runStandalone(promise) { standalone.updateHandlers(a.getString("sessionId"), a.getString("handlersJson")); null }
+        "nuxDismiss" -> runStandalone(promise) { standalone.dismiss(a.getString("sessionId"), a.optString("reason", "").takeIf { it.isNotEmpty() }); null }
+        "nuxDetach" -> runStandalone(promise) { standalone.cancelAll("runtime_detached"); null }
+        "completeNuxExternCall" -> runStandalone(promise) { standalone.completeExternCall(a.getString("requestId"), a.getString("resultJson")); null }
+        "completeNuxStoreProduct" -> runStandalone(promise) { standalone.completeStoreProduct(a.getString("requestId"), a.getString("responseJson")); null }
+        "completeNuxStoreHas" -> runStandalone(promise) { standalone.completeStoreHas(a.getString("requestId"), a.getString("responseJson")); null }
+        "completeNuxStoreStatus" -> runStandalone(promise) { standalone.completeStoreStatus(a.getString("requestId"), a.getString("status")); null }
         "configure" -> configure(a.getString("configuration"), promise)
         "shutdown" -> shutdown(s, promise)
         "identify" -> identify(s, a.getString("customerId"), a.getString("properties"), promise)
@@ -122,6 +139,16 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   private fun send(name: String, payload: Map<String, Any?>) {
     val attached = session ?: return
     callback.onMessage(JSONObject(mapOf("session" to attached, "name" to name, "payload" to payload)).toString())
+  }
+  private fun runStandalone(promise: Promise, block: suspend () -> Any?) {
+    scope.launch {
+      try {
+        promise.resolve(block())
+      } catch (error: Exception) {
+        val (code, message) = GodotNuxStandaloneBridge.errorCodeAndMessage(error)
+        promise.reject(code, message, error)
+      }
+    }
   }
   private fun run(promise: Promise, attached: String? = null, block: suspend () -> Any?) {
     scope.launch {

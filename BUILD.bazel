@@ -21,7 +21,7 @@ swift_library(
     generates_header = True,
     generated_header_name = "NuxieGodotBridge.h",
     srcs = glob(["ios-plugin/Sources/NuxieGodotBridge/*.swift"]),
-    deps = ["@nuxie_native_ios//:sdk"],
+    deps = ["@nuxie_native_ios//:nux", "@nuxie_native_ios//:sdk"],
     data = ["@nuxie_native_ios//:resources"],
     copts = ["-swift-version", "5", "-strict-concurrency=complete"],
     features = ["swift.enable_library_evolution", "swift.emit_swiftinterface"],
@@ -75,6 +75,7 @@ BRIDGE_DEPS = [
     "@nuxie_native_android//:sdk",
     "@bridge_maven//:org_jetbrains_kotlinx_kotlinx_coroutines_android",
     "@bridge_maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core_jvm",
+    "@bridge_maven//:org_jetbrains_kotlinx_kotlinx_serialization_json",
 ] + [":godot_api"]
 kt_android_library(
     name = "android_bridge",
@@ -94,7 +95,7 @@ swift_library(
     testonly = True,
     module_name = "NuxieGodotBridgeTests",
     srcs = glob(["ios-plugin/Tests/NuxieGodotBridgeTests/*.swift"]),
-    deps = [":ios_bridge", "@nuxie_native_ios//:sdk"],
+    deps = [":ios_bridge", "@nuxie_native_ios//:nux", "@nuxie_native_ios//:sdk"],
     copts = ["-swift-version", "5"],
     target_compatible_with = ["@platforms//os:ios"],
 )

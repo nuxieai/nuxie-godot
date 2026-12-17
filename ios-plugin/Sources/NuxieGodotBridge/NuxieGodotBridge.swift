@@ -19,6 +19,9 @@ public final class NuxieGodotRuntime: NSObject {
   private lazy var purchases = NuxiePurchaseDelegateBridge { [weak self] name, payload in
     Task { @MainActor [weak self] in self?.send(name, payload) }
   }
+  private lazy var standalone = GodotNuxStandaloneBridge { [weak self] json in
+    Task { @MainActor [weak self] in self?.emit?(json) }
+  }
   @MainActor private lazy var delegate = NuxieDelegateBridge { [weak self] name, payload in self?.send(name, payload) }
 
   @objc public func invalidate() {
@@ -26,6 +29,7 @@ public final class NuxieGodotRuntime: NSObject {
       self.snapshotSubscription?.cancel()
       self.purchases.cancelPending()
       self.clearBreakoutCache()
+      self.standalone.cancelAll(reason: "runtime_invalidated")
       self.session = nil
       self.emit = nil
       if Self.owner === self {
@@ -49,6 +53,42 @@ public final class NuxieGodotRuntime: NSObject {
     resolve: @escaping (Any?) -> Void, reject: @escaping (String, String, NSError?) -> Void) {
     Task { @MainActor in
       do {
+        switch method {
+        case "nuxPreload":
+          try await self.standalone.preload(sourceJson: try required(arguments, "sourceJson"))
+          resolve(nil); return
+        case "nuxPresent":
+          try self.standalone.present(startPayloadJson: try required(arguments, "startPayloadJson"))
+          resolve(nil); return
+        case "nuxUpdateResources":
+          try self.standalone.updateResources(sessionId: try required(arguments, "sessionId"), resourcesJson: try required(arguments, "resourcesJson"))
+          resolve(nil); return
+        case "nuxSetColorScheme":
+          try self.standalone.setColorScheme(sessionId: try required(arguments, "sessionId"), colorScheme: try required(arguments, "colorScheme"))
+          resolve(nil); return
+        case "nuxUpdateHandlers":
+          try self.standalone.updateHandlers(sessionId: try required(arguments, "sessionId"), handlersJson: try required(arguments, "handlersJson"))
+          resolve(nil); return
+        case "nuxDismiss":
+          await self.standalone.dismiss(sessionId: try required(arguments, "sessionId"), reason: arguments["reason"] as? String)
+          resolve(nil); return
+        case "nuxDetach":
+          self.standalone.cancelAll(reason: "runtime_detached")
+          resolve(nil); return
+        case "completeNuxExternCall":
+          self.standalone.completeExternCall(requestId: try required(arguments, "requestId"), resultJson: try required(arguments, "resultJson"))
+          resolve(nil); return
+        case "completeNuxStoreProduct":
+          self.standalone.completeStoreProduct(requestId: try required(arguments, "requestId"), responseJson: try required(arguments, "responseJson"))
+          resolve(nil); return
+        case "completeNuxStoreHas":
+          self.standalone.completeStoreHas(requestId: try required(arguments, "requestId"), responseJson: try required(arguments, "responseJson"))
+          resolve(nil); return
+        case "completeNuxStoreStatus":
+          self.standalone.completeStoreStatus(requestId: try required(arguments, "requestId"), status: try required(arguments, "status"))
+          resolve(nil); return
+        default: break
+        }
         if method != "configure" && method != "shutdown" && method != "canHandleWebClaimUrl" {
           guard Self.owner === self, let session = self.session, arguments["session"] as? String == session else {
             throw failure("sessionExpired", "Configure Nuxie in this Godot runtime before calling its API")
@@ -250,8 +290,9 @@ public final class NuxieGodotRuntime: NSObject {
           reject(webError.code, webError.message, nsError)
           return
         }
-        let error = error as NSError
-        reject(error.userInfo["code"] as? String ?? "nativeError", error.localizedDescription, error)
+        let (code, message) = GodotNuxStandaloneBridge.errorCodeAndMessage(error)
+        let nsError = error as NSError
+        reject(nsError.userInfo["code"] as? String ?? (code == "nuxError" ? "nativeError" : code), message, nsError)
       }
     }
   }
