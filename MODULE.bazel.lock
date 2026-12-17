@@ -269,7 +269,7 @@
     "//scripts/bazel:native_artifacts.bzl%native_artifacts": {
       "general": {
         "bzlTransitiveDigest": "j0JYZ4LQMo77FLQD8Tut7fCizDfHQq9wawxSddafOsg=",
-        "usagesDigest": "miE8FyPfvxGgYI5d6JZDNhc3u5X9wp/gcuMot8bNFQw=",
+        "usagesDigest": "wYQmOWP5s18lYOdKddzv3FJctabErB28jxd+ZM9uSJk=",
         "recordedInputs": [
           "REPO_MAPPING:,bridge_maven rules_jvm_external++maven+bridge_maven"
         ],
@@ -295,6 +295,7 @@
                 "@@rules_jvm_external++maven+bridge_maven//:org_jetbrains_kotlin_kotlin_stdlib": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21",
                 "@@rules_jvm_external++maven+bridge_maven//:androidx_sqlite_sqlite_framework": "androidx.sqlite:sqlite-framework:2.6.2",
                 "@@rules_jvm_external++maven+bridge_maven//:androidx_browser_browser": "androidx.browser:browser:1.8.0",
+                "@@rules_jvm_external++maven+bridge_maven//:androidx_fragment_fragment": "androidx.fragment:fragment:1.3.6",
                 "@@rules_jvm_external++maven+bridge_maven//:org_jetbrains_kotlinx_kotlinx_serialization_json": "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.2"
               }
             }
