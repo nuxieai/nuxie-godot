@@ -42,7 +42,7 @@ def pipeline(environment=None):
                 'bash scripts/ci.sh --platform android',
                 'python3 scripts/bazel/lane_artifacts.py export --output output/pipeline/android-products']),
             lane(':apple: Godot Apple confidence and exact dual package', 'godot-apple', 'macos', [
-                'buildkite-agent artifact download "output/pipeline/android-products/**/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"',
+                'buildkite-agent artifact download "output/pipeline/android-products/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"',
                 'python3 scripts/bazel/lane_artifacts.py restore --input output/pipeline/android-products',
                 'bash scripts/ci.sh --platform ios'], depends_on='godot-android'),
         ]
