@@ -93,10 +93,11 @@ def ios_xcframework(configuration): record('ios',configuration)
             engine.write_text('fixture executable')
             engine.chmod(0o755)
             hook = root / 'fixture-shell.sh'
-            hook.write_text('python3() { if [[ "$1" == -c ]]; then echo 4.7.2; else printf "%s\\t" "$@" >> "$CALLS"; printf "\\n" >> "$CALLS"; fi; }\n'
+            hook.write_text('uname() { if [[ "${1:-}" == -m ]]; then echo arm64; else echo Darwin; fi; }\n'
+                            + 'python3() { if [[ "$1" == -c ]]; then echo 4.7.2; else printf "%s\\t" "$@" >> "$CALLS"; printf "\\n" >> "$CALLS"; fi; }\n'
                             + 'function ' + str(engine) + '() { printf "4.7.2.stable.fixture\\n"; }\n')
             result = subprocess.run(['/bin/bash', 'scripts/ci.sh', '--platform', 'ios'], cwd=root,
-                                    env=dict(os.environ, BASH_ENV=str(hook), CALLS=str(log)),
+                                    env=dict(os.environ, PATH='/usr/bin:/bin', GODOT_BIN='', BASH_ENV=str(hook), CALLS=str(log)),
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             calls = [line.rstrip('\t').split('\t') for line in log.read_text().splitlines()]
