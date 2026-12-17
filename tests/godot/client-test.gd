@@ -84,29 +84,34 @@ func _capture(output: Array, operation: Callable) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+func _write_text(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		check(false, "Unable to write %s (error %d)" % [path, FileAccess.get_open_error()])
+		quit(1)
+		return false
+	file.store_string(text)
+	file.close()
+	return true
+
 func _run() -> void:
 	var descriptor := "user://nuxie-descriptor-test.gdip"
 	var marker := descriptor + ".sha256"
 	for changed in [false, true]:
-		var file := FileAccess.open(descriptor, FileAccess.WRITE)
-		file.store_string("managed descriptor")
-		file.close()
-		file = FileAccess.open(marker, FileAccess.WRITE)
-		file.store_string(FileAccess.get_sha256(descriptor))
-		file.close()
-		if changed:
-			file = FileAccess.open(descriptor, FileAccess.WRITE)
-			file.store_string("user modification")
-			file.close()
+		if not _write_text(descriptor, "managed descriptor"):
+			return
+		if not _write_text(marker, FileAccess.get_sha256(descriptor)):
+			return
+		if changed and not _write_text(descriptor, "user modification"):
+			return
 		EditorIntegration._remove_ios_descriptor(descriptor)
 		check(FileAccess.file_exists(descriptor) == changed and FileAccess.file_exists(marker) == changed, "Disable removes only the unchanged managed descriptor and marker")
 	DirAccess.remove_absolute(marker)
 	EditorIntegration._remove_ios_descriptor(descriptor)
 	check(FileAccess.get_file_as_string(descriptor) == "user modification", "Disable preserves a descriptor without an ownership marker")
 	DirAccess.remove_absolute(descriptor)
-	var orphan_marker := FileAccess.open(marker, FileAccess.WRITE)
-	orphan_marker.store_string("previous checksum")
-	orphan_marker.close()
+	if not _write_text(marker, "previous checksum"):
+		return
 	EditorIntegration._remove_ios_descriptor(descriptor)
 	check(not FileAccess.file_exists(marker), "Disable removes an orphan ownership marker")
 	for pair in [
