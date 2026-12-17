@@ -15,7 +15,7 @@ The `Nuxie` autoload owns one native session. Call its API on Godot's main threa
 
 `is_available()` synchronously checks the native bridge, not connectivity. `get_status()` returns a NuxieStatus with `kind` (UNCONFIGURED, CONFIGURING, READY, SHUTTING_DOWN, FAILED) and optional error. Failed configuration can be followed by explicit shutdown and a fresh configure.
 
-NuxieOptions is a Resource with `ios_api_key`, `android_api_key`, `environment` (EnvironmentKind.PRODUCTION or DEVELOPMENT), `log_level` (WARNING, DEBUG, INFO, ERROR, NONE, VERBOSE), `experiences_enabled` (default `true`), and `web_checkout_routing` (`WebCheckoutRoutingKind.EXPERIENCE_CONTROLLED` or `PREFER_WEB_BREAKOUT`). Its `billing` defaults to native. Only the running platform's key is required. Options are copied on configuration; changing the original object does not reconfigure native state.
+NuxieOptions is a Resource with `ios_api_key`, `android_api_key`, `environment` (EnvironmentKind.PRODUCTION or DEVELOPMENT), `log_level` (WARNING, DEBUG, INFO, ERROR, NONE, VERBOSE), `experiences_enabled` (default `true`), and `web_checkout_routing` (`NuxieOptions.WebCheckoutRouting.EXPERIENCE_CONTROLLED` or `NuxieOptions.WebCheckoutRouting.PREFER_WEB_BREAKOUT`). Its `billing` defaults to native. Only the running platform's key is required. Options are copied on configuration; changing the original object does not reconfigure native state.
 
 Identity mutations are serialized: await the preceding identify/reset. Queries arriving during a transition fail clearly. Old identity queries cannot authorize a new player. An in-flight consumption may return its original customer's receipt; it does not change the new customer's snapshot.
 
