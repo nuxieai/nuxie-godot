@@ -52,6 +52,7 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var session: String? = null
   private var snapshotJob: Job? = null
+  private var handledIntentKey: String? = null
   private val cachedBreakoutSessions = LinkedHashMap<String, WebBreakoutSession>()
   private val purchases = NuxiePurchaseDelegateBridge(emitEvent = { name, value -> scope.launch { send(name, value) } })
   private val listener = object : NuxieListener {
@@ -67,7 +68,7 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   fun invalidate() {
     application?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
     scope.launch {
-      snapshotJob?.cancel(); purchases.cancelPending("runtime_invalidated"); cachedBreakoutSessions.clear()
+      snapshotJob?.cancel(); purchases.cancelPending("runtime_invalidated"); cachedBreakoutSessions.clear(); handledIntentKey = null
       session = null
       if (owner.get() === this@NuxieGodotBridge) { owner.clear(); if (Nuxie.listener === listener) Nuxie.listener = null }
       scope.cancel()
@@ -147,7 +148,7 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
     if (configurationKey != null && configurationKey != key) throw BridgeFailure("alreadyConfigured", "Shutdown before changing configuration")
     if (Nuxie.isSetup && configurationKey == null) throw BridgeFailure("alreadyConfigured", "Nuxie was configured outside Godot")
     owner = WeakReference(this); session = attached
-    purchases.cancelPending("session_replaced"); snapshotJob?.cancel(); cachedBreakoutSessions.clear()
+    purchases.cancelPending("session_replaced"); snapshotJob?.cancel(); cachedBreakoutSessions.clear(); handledIntentKey = null
     try {
       val activity = activityReference.get()?.takeUnless { it.isFinishing || it.isDestroyed }
         ?: throw BridgeFailure("missingActivity", "The Godot Activity is no longer available")
@@ -196,7 +197,7 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
       this.session = session
     }
     if (owner.get() !== this || this.session != session) throw BridgeFailure("sessionExpired", "This runtime does not own the native setup")
-    snapshotJob?.cancel(); purchases.cancelPending("shutdown"); cachedBreakoutSessions.clear()
+    snapshotJob?.cancel(); purchases.cancelPending("shutdown"); cachedBreakoutSessions.clear(); handledIntentKey = null
     // Native teardown outlives cancellation of the destroyed runtime's scope.
     val operation = lifecycleScope.async(start = CoroutineStart.LAZY) {
       try {
@@ -212,7 +213,8 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
     null
   }
   private fun identify(session: String, customerId: String, properties: String, promise: Promise) = run(promise, session) {
-    if (!Nuxie.isIdentified || Nuxie.distinctId != customerId) {
+    val normalizedId = customerId.trim()
+    if (!Nuxie.isIdentified || Nuxie.distinctId != normalizedId) {
       cachedBreakoutSessions.clear()
     }
     val options = JSONObject(properties)
@@ -239,8 +241,16 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   }
   private fun handleIntent(session: String, options: String, promise: Promise) = run(promise, session) {
     val activity = requireLiveActivity()
+    val intent = activity.intent
+    val intentKey = intent?.let { "${System.identityHashCode(it)}:${it.dataString ?: ""}" }
+    if (intentKey != null && intentKey == handledIntentKey) {
+      return@run JSONObject(mapOf("result" to null)).toString()
+    }
     val param = JSONObject(options).nullableString("claimQueryParameter")
-    val result = Nuxie.handleIntent(activity.intent, param)
+    val result = Nuxie.handleIntent(intent, param)
+    if (result != null && intentKey != null) {
+      handledIntentKey = intentKey
+    }
     JSONObject(mapOf("result" to result?.toWire())).toString()
   }
   private fun redeemWebClaim(session: String, token: String, promise: Promise) = run(promise, session) {

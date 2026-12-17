@@ -199,6 +199,8 @@ func _run() -> void:
 	bridge.event("webClaimRedeemed", {"identityGeneration": client._snapshot.get("identityGeneration", "0"), "status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "breakoutId": "brk_1"})
 	await process_frame
 	check(claim_events == ["brk_1"], "web_claim_redeemed signal emits")
+	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "features": {"pro": {"active": "false", "unlimited": false}}}), "Reject malformed nested feature types")
+	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "isBreakoutReturn": "yes"}), "Reject non-boolean isBreakoutReturn")
 	var expired_res := await client.redeem_web_claim("tok_expired")
 	check(not expired_res.ok and expired_res.error.is_web_funnel_error and expired_res.error.status_code == 410 and expired_res.error.manage_url == "https://demo.nuxie.app/manage" and expired_res.error.retry_after_ms == 2500 and not expired_res.error.is_retryable, "Structured WebFunnelError fields parsed")
 	var brk_req := NuxieWebBreakoutRequest.new("exp_paywall", "price_yearly")

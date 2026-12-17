@@ -87,8 +87,55 @@ static func valid_scalars(data: Variant) -> bool:
 				return false
 	return true
 
+static func _nullable_string(value: Variant) -> bool:
+	return value == null or value is String
+
 static func web_claim_redemption(data: Dictionary) -> bool:
-	return data.get("status") is String and data.get("outcome") is String and data.get("kind") is String
+	if not (data.get("status") is String and data.get("outcome") is String and data.get("kind") is String):
+		return false
+	if data.has("isBreakoutReturn") and not data.get("isBreakoutReturn") is bool:
+		return false
+	if not (_nullable_string(data.get("personId")) and _nullable_string(data.get("verifiedEmail")) and _nullable_string(data.get("stripeCustomerId")) and _nullable_string(data.get("breakoutId"))):
+		return false
+	var entitlements: Variant = data.get("entitlements")
+	if entitlements != null:
+		if not entitlements is Dictionary:
+			return false
+		for key: Variant in entitlements:
+			if not key is String or not entitlements[key] is bool:
+				return false
+	var features: Variant = data.get("features")
+	if features != null:
+		if not features is Dictionary:
+			return false
+		for key: Variant in features:
+			if not key is String or not features[key] is Dictionary:
+				return false
+			var f: Dictionary = features[key]
+			if not (f.get("active") is bool and f.get("unlimited") is bool):
+				return false
+			if f.get("balance") != null and not whole_number(f.get("balance")):
+				return false
+			if f.get("endsAtMs") != null and not whole_number(f.get("endsAtMs")):
+				return false
+	var ctx: Variant = data.get("webContext")
+	if ctx != null:
+		if not ctx is Dictionary:
+			return false
+		if not (_nullable_string(ctx.get("experienceId")) and _nullable_string(ctx.get("productId")) and _nullable_string(ctx.get("returnScreen"))):
+			return false
+		if ctx.get("quizAnswers") != null and not valid_scalars(ctx.get("quizAnswers")):
+			return false
+		if ctx.get("values") != null and not valid_scalars(ctx.get("values")):
+			return false
+		var attr: Variant = ctx.get("attribution")
+		if attr != null:
+			if not attr is Dictionary:
+				return false
+			for key: Variant in attr:
+				if not key is String or not attr[key] is String:
+					return false
+	return true
 
 static func web_breakout_session(data: Dictionary) -> bool:
 	return data.get("breakoutId") is String and not data.breakoutId.is_empty() and data.get("entryUrl") is String and not data.entryUrl.is_empty() and whole_number(data.get("expiresAtMs"))

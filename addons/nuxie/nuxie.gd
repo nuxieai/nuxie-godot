@@ -281,6 +281,8 @@ func handle_deep_link(url: String, claim_query_parameter: String = "") -> NuxieW
 	if failure != null:
 		return NuxieWebClaimResult.new(null, failure)
 	var envelope := Wire.object(response.get("result"))
+	if not envelope.has("result"):
+		return NuxieWebClaimResult.new(null, NuxieError.new("invalidResponse", "Invalid web claim envelope"))
 	var inner: Variant = envelope.get("result")
 	if inner == null:
 		return NuxieWebClaimResult.new(null)
@@ -300,6 +302,8 @@ func handle_intent(claim_query_parameter: String = "") -> NuxieWebClaimResult:
 	if failure != null:
 		return NuxieWebClaimResult.new(null, failure)
 	var envelope := Wire.object(response.get("result"))
+	if not envelope.has("result"):
+		return NuxieWebClaimResult.new(null, NuxieError.new("invalidResponse", "Invalid web claim envelope"))
 	var inner: Variant = envelope.get("result")
 	if inner == null:
 		return NuxieWebClaimResult.new(null)
@@ -464,11 +468,15 @@ func _receive(raw: Variant) -> void:
 			if payload.get("name") is String and payload.get("experience") is Dictionary:
 				app_action_received.emit(NuxieAppAction.new(payload))
 		"webClaimRedeemed":
-			if _status == NuxieStatus.Kind.READY and not _identity_busy and Wire.web_claim_redemption(payload):
-				var event_gen: Variant = payload.get("identityGeneration")
-				var current_gen: Variant = _snapshot.get("identityGeneration")
-				if Wire.decimal(event_gen) and Wire.decimal(current_gen) and Wire.compare(event_gen, current_gen) < 0:
-					return
+			if _status != NuxieStatus.Kind.READY or _identity_busy or _customer.is_empty():
+				return
+			var current_gen: Variant = _snapshot.get("identityGeneration")
+			var event_gen: Variant = payload.get("identityGeneration")
+			if not Wire.decimal(current_gen) or not Wire.decimal(event_gen):
+				return
+			if Wire.compare(event_gen, current_gen) < 0:
+				return
+			if Wire.web_claim_redemption(payload):
 				web_claim_redeemed.emit(NuxieWebClaimRedemption.new(payload))
 		"purchase", "restore":
 			_checkout_request(envelope.name, payload)
