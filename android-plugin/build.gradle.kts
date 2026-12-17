@@ -44,6 +44,7 @@ android {
 dependencies {
   compileOnly("org.godotengine:godot:$godotVersion.stable")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.2")
 
   implementation("ai.nuxie:nuxie-android:0.2.0-$androidRevision")
 

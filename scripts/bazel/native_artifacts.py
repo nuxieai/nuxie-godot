@@ -178,7 +178,7 @@ def ios_build(receipt, root, files):
         'load("@rules_swift//swift:swift.bzl", "swift_import")\n',
         'package(default_visibility = ["//visibility:public"])\n',
     ]
-    selections = {"sdk": {}, "framework": {}, "resources": {}}
+    selections = {"sdk": {}, "nux": {}, "framework": {}, "resources": {}}
     identities = set()
     for product in receipt["products"]:
         platform, configuration = product["platform"], product["configuration"]
@@ -286,6 +286,7 @@ def ios_build(receipt, root, files):
                 setting = name + "_" + mode
                 lines.append(rule("config_setting", name=setting, constraint_values=constraints, values={"compilation_mode": mode}))
                 selections["sdk"][":" + setting] = ":" + name + "_Nuxie"
+                selections["nux"][":" + setting] = ":" + name + "_Nux"
                 selections["framework"][":" + setting] = ":" + name + "_framework"
                 selections["resources"][":" + setting] = ":" + prefix + "_resources"
     if not identities:

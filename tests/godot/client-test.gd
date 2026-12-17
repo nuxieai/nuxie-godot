@@ -18,6 +18,7 @@ class Bridge extends RefCounted:
 	var malformed := false
 	var bad_snapshot := false
 	var shutdown_error := ""
+	var nux_update_handlers_error := ""
 	var java_checks := 0
 	func has_java_method(method: String) -> bool:
 		java_checks += 1
@@ -26,6 +27,8 @@ class Bridge extends RefCounted:
 		return {"identityGeneration": generation, "revision": revision, "state": "ready", "all": {"premium": {"featureId": "premium", "allowed": true, "isMetered": false, "balance": null, "unlimited": false, "endsAtMs": null, "staleAtMs": null}}}
 	func event(name: String, payload: Dictionary, attached: String = "") -> void:
 		messages.append(JSON.stringify({"session": session if attached.is_empty() else attached, "name": name, "payload": payload}))
+	func standalone_event(name: String, payload: Dictionary) -> void:
+		messages.append(JSON.stringify({"standalone": true, "name": name, "payload": payload}))
 	func dispatch(raw: String) -> void:
 		var request: Dictionary = JSON.parse_string(raw)
 		requests.append(request)
@@ -80,6 +83,10 @@ class Bridge extends RefCounted:
 				result = {"breakoutId": "brk_1", "entryUrl": "https://demo.nuxie.app/b/brk_1", "expiresAtMs": 1800000600000}
 			"openWebBreakout":
 				result = null
+			"nuxUpdateHandlers":
+				if not nux_update_handlers_error.is_empty():
+					messages.append(JSON.stringify({"requestId": request.requestId, "error": {"code": nux_update_handlers_error, "message": "Unsupported modal update"}}))
+					return
 		messages.append(JSON.stringify({"requestId": request.requestId} if malformed else {"requestId": request.requestId, "result": JSON.stringify(result) if result is Dictionary else result}))
 	func pop_message() -> String:
 		return messages.pop_front() if not messages.is_empty() else ""
@@ -89,6 +96,29 @@ class Controller extends NuxiePurchaseController:
 	func purchase(_product: NuxieStoreProduct) -> NuxiePurchaseResult:
 		count += 1
 		return NuxiePurchaseResult.cancelled()
+
+class FakeNuxStore extends NuxStoreDelegate:
+	var calls: Array[String] = []
+	func product(product_id: String) -> Variant:
+		calls.append("product:" + product_id)
+		if product_id == "pro_annual":
+			return NuxStoreProduct.new("pro_annual", "Pro Annual", "$49.99", "year", "$4.17", false, NuxStoreOffer.new(NuxStoreOffer.Kind.FREE_TRIAL, "", "week", 1, 1, true))
+		return {"errorCode": "offline", "errorMessage": "No network"}
+	func has(product_id: String) -> Variant:
+		calls.append("has:" + product_id)
+		return product_id == "pro_annual"
+	func purchase(product_id: String) -> PurchaseStatus:
+		calls.append("purchase:" + product_id)
+		return PurchaseStatus.COMPLETED
+	func restore() -> PurchaseStatus:
+		calls.append("restore")
+		return PurchaseStatus.PENDING
+
+class FallbackNuxStore extends NuxStoreDelegate:
+	func product(product_id: String) -> Variant:
+		if product_id == "owned_pro":
+			return NuxStoreProduct.new("owned_pro", "Owned Pro", "$9.99", "month", "", true)
+		return {"errorCode": "offline", "errorMessage": "Store offline"}
 
 func check(value: bool, message: String) -> void:
 	checks += 1
@@ -100,6 +130,9 @@ func _capture(output: Array, operation: Callable) -> void:
 	output.append(await operation.call())
 
 func _initialize() -> void:
+	create_timer(15.0).timeout.connect(func() -> void:
+		push_error("Godot client-test timed out after 15s (checks=%d, failures=%d)" % [checks, failures])
+		quit(1))
 	_run.call_deferred()
 
 func _write_text(path: String, text: String) -> bool:
@@ -143,9 +176,388 @@ func _run() -> void:
 	root.add_child(client)
 	var unsupported := await client.configure(NuxieOptions.new())
 	check(not unsupported.ok, "Desktop must not silently simulate native success")
+	Nux._set_client_for_tests(client)
+	check(not (await Nux.preload_bundle(NuxSource.app_bundle("welcome"))).ok, "Standalone Nux fails cleanly without native plugin")
 	var bridge := Bridge.new()
 	client._bridge = bridge
 	client._platform_override = "iOS"
+
+	# Zero-cloud standalone Nux tests (BEFORE cloud client.configure!)
+	var tagged := NuxValue.record({
+		"none": NuxValue.null_value(),
+		"flag": NuxValue.bool_value(true),
+		"count": NuxValue.number(42.5),
+		"title": NuxValue.string("Standalone"),
+		"timeout": NuxValue.duration_ms(15000),
+		"at": NuxValue.moment_ms(9007199254740993),
+		"items": NuxValue.list([NuxValue.number(1), NuxValue.duration_ms(500)]),
+	}).to_tagged()
+	var decoded := NuxValue.from_tagged(JSON.parse_string(JSON.stringify(tagged)))
+	check(decoded.kind == NuxValue.Kind.RECORD and decoded.record_val["timeout"].kind == NuxValue.Kind.DURATION_MS and decoded.record_val["timeout"].milliseconds_val == 15000, "NuxValue round-trips duration_ms through JSON losslessly")
+	check(decoded.record_val["at"].kind == NuxValue.Kind.MOMENT_MS and decoded.record_val["at"].milliseconds_val == 9007199254740993, "NuxValue round-trips 64-bit moment_ms through JSON losslessly")
+	check(NuxValue.number(INF)._validate() != null, "NuxValue rejects non-finite numbers")
+	check(NuxCallResult.ok(Vector2.ZERO)._validate() != null and NuxCallResult.fields([Vector2.ZERO])._validate() != null, "NuxCallResult rejects unsupported variant values")
+	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "com.example.app", 2.9)._validate() != null, "Signed policy rejects fractional minimum_version")
+	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "com.example.app", true)._validate() != null, "Signed policy rejects boolean minimum_version")
+	var user_dir_wire := NuxSource.directory("user://welcome.nux")._to_wire()
+	check(not str(user_dir_wire["path"]).begins_with("user://"), "NuxSource resolves user:// paths before native serialization")
+	var fallback_store := FallbackNuxStore.new()
+	check((await fallback_store.has("owned_pro")) == true, "Default NuxStoreDelegate.has falls back to product().owned")
+	var fallback_err: Variant = await fallback_store.has("offline_sku")
+	check(fallback_err is Dictionary and fallback_err.get("errorCode") == "offline", "Default NuxStoreDelegate.has propagates product() store errors")
+
+	var invalid_signed := NuxSource.remote("https://cdn.example.com/welcome.nux", NuxTrustPolicy.signed([], "com.example.welcome"))
+	check(not (await Nux.preload_bundle(invalid_signed)).ok, "Signed policy rejects empty key list")
+	var bad_bundle_trust := NuxSource.app_bundle("welcome")
+	bad_bundle_trust.trust = NuxTrustPolicy.development()
+	var bad_bundle_res := await Nux.preload_bundle(bad_bundle_trust)
+	check(not bad_bundle_res.ok and bad_bundle_res.error.code == "invalidTrustPolicy", "AppBundle rejects non-app_bundle trust policy")
+	var inline_cfg := NuxConfiguration.new()
+	inline_cfg.presentation_mode = NuxConfiguration.PresentationMode.INLINE_ONLY
+	var inline_res := await Nux.present(NuxSource.app_bundle("welcome"), inline_cfg)
+	check(not inline_res.ok and inline_res.error.code == "unsupportedOperation", "INLINE_ONLY rejected on Godot modal present")
+	var signed_policy := NuxTrustPolicy.signed(
+		[NuxPublicKey.new("nux-pk-1:key1", "release-2026")],
+		"com.example.welcome",
+		3,
+		false,
+		60000,
+		true,
+		"/tmp/wm.json",
+		"com.example.cdn"
+	)
+	var remote_source := NuxSource.remote("https://cdn.example.com/welcome.nux", signed_policy, NuxSource.CachePolicy.NETWORK_FIRST_WITH_FALLBACK)
+	check((await Nux.preload_bundle(remote_source)).ok, "Zero-cloud standalone preload succeeds without cloud configure")
+	var preload_payload: Dictionary = JSON.parse_string(bridge.requests[-1].arguments.sourceJson)
+	check(preload_payload.kind == "remote" and preload_payload.cachePolicy == "network_first_with_fallback" and preload_payload.trust.kind == "signed" and preload_payload.trust.bundleId == "com.example.welcome" and preload_payload.trust.enforceMonotonicVersion == true, "Remote signed NuxSource wire format matches")
+
+	var fake_store := FakeNuxStore.new()
+	var extern_calls: Array = []
+	var callback_outcomes: Array = []
+	var nux_cfg := NuxConfiguration.new()
+	nux_cfg.resources = {"userName": NuxValue.string("Levi"), "cooldown": NuxValue.duration_ms(3000)}
+	nux_cfg.start_event = "launch"
+	nux_cfg.presentation_mode = NuxConfiguration.PresentationMode.NATIVE_MODALS
+	nux_cfg.color_scheme = NuxConfiguration.ColorSchemeMode.DARK
+	nux_cfg.store = NuxStoreConfig.custom(fake_store)
+	nux_cfg.add_send_handler(NuxExternKey.new("track", "analytics"), func(call: NuxExternCall) -> NuxCallResult:
+		extern_calls.append(call)
+		return NuxCallResult.ok(NuxValue.string("recorded")))
+	nux_cfg.add_source_handler(NuxExternKey.new("profile"), func(_call: NuxExternCall) -> NuxCallResult:
+		return NuxCallResult.fields([NuxValue.string("Levi"), NuxValue.bool_value(true)]))
+	nux_cfg.on_outcome = func(o: NuxOutcome) -> void: callback_outcomes.append(o)
+
+	var presented := await Nux.present(NuxSource.app_bundle("welcome"), nux_cfg)
+	check(presented.ok and presented.handle != null, "Zero-cloud standalone present succeeds without cloud configure")
+	var handle := presented.handle
+	check((await handle.set_resource("points", NuxValue.number(99))).ok, "Reactive set_resource dispatches")
+	check((await handle.set_color_scheme(NuxConfiguration.ColorSchemeMode.LIGHT)).ok, "Reactive set_color_scheme dispatches")
+
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-1",
+		"sessionId": handle.session_id,
+		"kind": "send",
+		"library": "analytics",
+		"name": "track",
+		"awaited": false,
+		"arguments": {"screen": NuxValue.string("hero").to_tagged()},
+	})
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-2",
+		"sessionId": handle.session_id,
+		"kind": "source",
+		"name": "profile",
+		"awaited": true,
+		"arguments": {},
+	})
+	bridge.standalone_event("nuxStoreRequest", {"requestId": "st-1", "sessionId": handle.session_id, "operation": "product", "productId": "pro_annual"})
+	bridge.standalone_event("nuxStoreRequest", {"requestId": "st-2", "sessionId": handle.session_id, "operation": "has", "productId": "pro_annual"})
+	bridge.standalone_event("nuxStoreRequest", {"requestId": "st-3", "sessionId": handle.session_id, "operation": "purchase", "productId": "pro_annual"})
+	bridge.standalone_event("nuxStoreRequest", {"requestId": "st-4", "sessionId": handle.session_id, "operation": "restore"})
+	await process_frame
+	await process_frame
+	check(extern_calls.size() == 1 and extern_calls[0].library == "analytics" and extern_calls[0].arguments["screen"].string_val == "hero", "Library-qualified extern handler dispatched")
+	check(bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall").size() == 2, "Extern replies sent to native")
+	check(fake_store.calls == ["product:pro_annual", "has:pro_annual", "purchase:pro_annual", "restore"], "Custom NuxStoreDelegate handled all 4 operations")
+
+	bridge.nux_update_handlers_error = "unsupportedOperation"
+	var rejected_update := await handle.update_handlers({NuxExternKey.new("v2"): func(_c: NuxExternCall) -> NuxCallResult: return NuxCallResult.ok()})
+	check(not rejected_update.ok and rejected_update.error.code == "unsupportedOperation", "Failed update_handlers surfaces native error")
+	bridge.nux_update_handlers_error = ""
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-keep",
+		"sessionId": handle.session_id,
+		"kind": "send",
+		"library": "analytics",
+		"name": "track",
+		"awaited": false,
+		"arguments": {"screen": NuxValue.string("preserved").to_tagged()},
+	})
+	await process_frame
+	await process_frame
+	check(extern_calls.size() == 2 and extern_calls[1].arguments["screen"].string_val == "preserved", "Failed update_handlers preserves existing GDScript registrations")
+	check((await handle.update_handlers({NuxExternKey.new("v2"): func(_c: NuxExternCall) -> NuxCallResult: return NuxCallResult.ok(), NuxExternKey.new("bad_shape"): func(_c: NuxExternCall) -> NuxCallResult: return NuxCallResult.ok(NuxValue.number(NAN))})).ok, "Live update_handlers dispatches")
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-bad-shape",
+		"sessionId": handle.session_id,
+		"kind": "source",
+		"name": "bad_shape",
+		"awaited": true,
+		"expiresAtMs": Time.get_unix_time_from_system() * 1000.0 + 30000.0,
+		"arguments": {},
+	})
+	bridge.standalone_event("nuxStoreRequest", {
+		"requestId": "st-expired",
+		"sessionId": handle.session_id,
+		"operation": "purchase",
+		"productId": "pro_annual",
+		"expiresAtMs": Time.get_unix_time_from_system() * 1000.0 - 1000.0,
+	})
+	await process_frame
+	await process_frame
+	var bad_shape_replies := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall" and r.arguments.get("requestId") == "ext-bad-shape")
+	check(bad_shape_replies.size() == 1 and JSON.parse_string(bad_shape_replies[0].arguments.resultJson).get("code") == "shape", "Invalid NuxValue result settles with shape failure")
+	check(fake_store.calls.size() == 4, "Expired nuxStoreRequest does not invoke delegate")
+
+	check((await handle.dismiss("user_closed")).ok, "Dismiss dispatches")
+	bridge.standalone_event("nuxOutcome", {"sessionId": handle.session_id, "kind": "dismissed", "reason": "user_closed"})
+	var terminal := await handle.wait_for_outcome()
+	check(terminal.kind == NuxOutcome.Kind.DISMISSED and terminal.reason == "user_closed" and callback_outcomes.size() == 1, "Standalone outcome settles waiter and callback")
+
+	# Late fire-and-forget send after outcome runs via draining session while late source gets session_closed.
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-late-send",
+		"sessionId": handle.session_id,
+		"kind": "send",
+		"name": "v2",
+		"awaited": false,
+		"arguments": {},
+	})
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-late-source",
+		"sessionId": handle.session_id,
+		"kind": "source",
+		"name": "v2",
+		"awaited": true,
+		"arguments": {},
+	})
+	await process_frame
+	await process_frame
+	var late_send_replies := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall" and r.arguments.get("requestId") == "ext-late-send")
+	var late_source_replies := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall" and r.arguments.get("requestId") == "ext-late-source")
+	check(late_send_replies.size() == 1 and JSON.parse_string(late_send_replies[0].arguments.resultJson).get("kind") == "ok", "Late fire-and-forget send runs via draining session")
+	check(late_source_replies.size() == 1 and JSON.parse_string(late_source_replies[0].arguments.resultJson).get("reason") == "session_closed", "Late awaited source after outcome returns session_closed")
+	check(not handle._update_handlers_fn.is_valid(), "Presentation handle releases closures on terminal outcome")
+	check(str(bridge.requests[0].requestId).split(":").size() == 3, "Standalone request IDs include per-client token")
+
+	# Cloud shutdown must not cancel in-flight standalone requests, and _exit_tree dispatches nuxDetach for in-flight nuxPresent.
+	var detached_client := Client.new()
+	root.add_child(detached_client)
+	var detached_bridge := Bridge.new()
+	detached_client._bridge = detached_bridge
+	detached_client._platform_override = "iOS"
+	detached_bridge.hold = "nuxPresent"
+	var pending_present_out: Array = []
+	_capture(pending_present_out, func(): return await detached_client.nux_present(NuxSource.app_bundle("welcome")))
+	await process_frame
+	root.remove_child(detached_client)
+	check(detached_bridge.requests.any(func(r: Dictionary) -> bool: return r.method == "nuxDetach"), "_exit_tree dispatches nuxDetach even when nuxPresent is still pending")
+	detached_client.free()
+
+	# Freed extern target returns structured refusal rather than runtime error.
+	var temp_node := Node.new()
+	var freed_cfg := NuxConfiguration.new()
+	freed_cfg.add_source_handler(NuxExternKey.new("freed_call"), Callable(temp_node, "get_name"))
+	var freed_presented := await Nux.present(NuxSource.app_bundle("welcome"), freed_cfg)
+	check(freed_presented.ok and freed_presented.handle != null, "Present with node callable succeeds")
+	temp_node.free()
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-freed",
+		"sessionId": freed_presented.handle.session_id,
+		"kind": "source",
+		"name": "freed_call",
+		"awaited": true,
+		"arguments": {},
+	})
+	await process_frame
+	await process_frame
+	var freed_replies := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall" and r.arguments.get("requestId") == "ext-freed")
+	check(freed_replies.size() == 1 and JSON.parse_string(freed_replies[0].arguments.resultJson).get("reason") == "handler_freed", "Freed extern handler target returns structured refusal")
+	bridge.standalone_event("nuxOutcome", {"sessionId": freed_presented.handle.session_id, "kind": "exited"})
+	await process_frame
+
+	# Round 2 regressions: record key validation, full float precision, immutable store snapshot, generation ownership, and post-detach callback guard.
+	var non_string_rec := NuxValue.record({1: "bad"})
+	check(non_string_rec._validate() != null and non_string_rec._validate().code == "invalidValue", "Non-string record key fails validation")
+	var colliding := {}
+	colliding[1] = "int_key"
+	colliding["1"] = "str_key"
+	check(NuxValue.validate_variant(colliding) != null and NuxValue.from_variant(colliding)._validate() != null, "Non-string/colliding dictionary keys fail validation")
+	check(NuxValue.validate_variant({NodePath("a"): 1}) != null, "NodePath record key fails validation")
+	var tiny_cfg := NuxConfiguration.new()
+	tiny_cfg.resources = {"tiny": 1e-40}
+	var mutable_store := NuxStoreConfig.custom(fake_store)
+	tiny_cfg.store = mutable_store
+	var gen_log: Array[String] = []
+	tiny_cfg.add_source_handler(NuxExternKey.new("gen_op"), func(_c: NuxExternCall) -> NuxCallResult:
+		gen_log.append("gen0")
+		return NuxCallResult.ok("g0"))
+	var gen_res := await Nux.present(NuxSource.app_bundle("welcome"), tiny_cfg)
+	check(gen_res.ok and gen_res.handle != null, "Present with full-precision float and custom store succeeds")
+	var present_reqs := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "nuxPresent")
+	var last_present_json: String = present_reqs[-1].arguments.startPayloadJson
+	var parsed_present: Dictionary = JSON.parse_string(last_present_json)
+	check(abs(float(parsed_present.resources.tiny.v) - 1e-40) < 1e-46 and float(parsed_present.resources.tiny.v) > 0.0, "Full-precision tiny float survives JSON serialization")
+	mutable_store.mode = NuxStoreConfig.Mode.DISABLED
+	mutable_store.delegate = null
+	var store_calls_before_snap := fake_store.calls.size()
+	bridge.standalone_event("nuxStoreRequest", {
+		"requestId": "st-snap",
+		"sessionId": gen_res.handle.session_id,
+		"operation": "has",
+		"productId": "pro_annual",
+		"handlerGeneration": 0,
+	})
+	await process_frame
+	await process_frame
+	check(fake_store.calls.size() == store_calls_before_snap + 1, "Mutating caller NuxStoreConfig after nux_present does not affect active snapshot")
+
+	bridge.hold = "nuxUpdateHandlers"
+	var pending_update_out: Array = []
+	_capture(pending_update_out, func(): return await gen_res.handle.update_handlers(
+		null,
+		{NuxExternKey.new("gen_op"): func(_c: NuxExternCall) -> NuxCallResult:
+			gen_log.append("gen1")
+			return NuxCallResult.ok("g1")},
+	))
+	await process_frame
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-gen0-while-updating",
+		"sessionId": gen_res.handle.session_id,
+		"kind": "source",
+		"name": "gen_op",
+		"awaited": true,
+		"handlerGeneration": 0,
+		"arguments": {},
+	})
+	await process_frame
+	await process_frame
+	check(gen_log == ["gen0"], "Queued gen-0 native request dispatches immediately to gen-0 while gen-1 update_handlers is pending")
+	bridge.hold = ""
+	var held_update_req: Dictionary = bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "nuxUpdateHandlers")[-1]
+	bridge.messages.append(JSON.stringify({"requestId": held_update_req.requestId, "result": {}}))
+	await process_frame
+	await process_frame
+	check(pending_update_out.size() == 1 and pending_update_out[0].ok, "Held update_handlers settles cleanly")
+	bridge.standalone_event("nuxOutcome", {"sessionId": gen_res.handle.session_id, "kind": "exited"})
+	await process_frame
+
+	# Async extern callback settling after _exit_tree must NOT dispatch completeNuxExternCall.
+	var async_client := Client.new()
+	root.add_child(async_client)
+	var async_bridge := Bridge.new()
+	async_client._bridge = async_bridge
+	async_client._platform_override = "iOS"
+	var async_gate := Waiter.new()
+	var async_cfg := NuxConfiguration.new()
+	async_cfg.add_source_handler(NuxExternKey.new("slow_op"), func(_c: NuxExternCall) -> NuxCallResult:
+		await async_gate.wait()
+		return NuxCallResult.ok("late"))
+	var async_presented := await async_client.nux_present(NuxSource.app_bundle("welcome"), async_cfg)
+	check(async_presented.ok and async_presented.handle != null, "Async extern detach test session starts")
+	async_bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-after-detach",
+		"sessionId": async_presented.handle.session_id,
+		"kind": "source",
+		"name": "slow_op",
+		"awaited": true,
+		"handlerGeneration": 0,
+		"arguments": {},
+	})
+	await process_frame
+	root.remove_child(async_client)
+	async_gate.finish({})
+	await process_frame
+	await process_frame
+	var post_detach_replies := async_bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall" and r.arguments.get("requestId") == "ext-after-detach")
+	check(post_detach_replies.is_empty(), "Async callback settling after _exit_tree does not dispatch completeNuxExternCall")
+	async_client.free()
+
+	# Round 3 regressions: unknown stamped generation rejected, extern keys copied, generations bounded, reentrant detach blocked, and present timeout reconciled.
+	var r3_key := NuxExternKey.new("abc", "lib1")
+	var r3_cfg := NuxConfiguration.new()
+	r3_cfg.add_source_handler(r3_key, func(_c: NuxExternCall) -> NuxCallResult: return NuxCallResult.ok("ok"))
+	r3_cfg.store = NuxStoreConfig.custom(fake_store)
+	var r3_res := await Nux.present(NuxSource.app_bundle("welcome"), r3_cfg)
+	check(r3_res.ok and r3_res.handle != null, "Round 3 regression session starts")
+	r3_key.name = "mutated_after_present"
+	check((await r3_res.handle.update_handlers(null, null, true, null)).ok, "Partial update_handlers succeeds after caller mutates NuxExternKey")
+	var last_update_payload: Dictionary = JSON.parse_string(bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "nuxUpdateHandlers")[-1].arguments.handlersJson)
+	check(last_update_payload.sourceKeys.size() == 1 and last_update_payload.sourceKeys[0].name == "abc", "Copied NuxExternKey preserves original wire key despite caller mutation")
+
+	var store_calls_before_unknown_gen := fake_store.calls.size()
+	bridge.standalone_event("nuxStoreRequest", {
+		"requestId": "st-unknown-gen",
+		"sessionId": r3_res.handle.session_id,
+		"operation": "purchase",
+		"productId": "pro_annual",
+		"handlerGeneration": 999,
+	})
+	bridge.standalone_event("nuxExternCall", {
+		"requestId": "ext-unknown-gen",
+		"sessionId": r3_res.handle.session_id,
+		"kind": "source",
+		"library": "lib1",
+		"name": "abc",
+		"awaited": true,
+		"handlerGeneration": 999,
+		"arguments": {},
+	})
+	await process_frame
+	await process_frame
+	check(fake_store.calls.size() == store_calls_before_unknown_gen, "Unknown stamped handlerGeneration does not invoke stale store delegate")
+	var unknown_gen_replies := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "completeNuxExternCall" and r.arguments.get("requestId") == "ext-unknown-gen")
+	check(unknown_gen_replies.size() == 1 and JSON.parse_string(unknown_gen_replies[0].arguments.resultJson).get("reason") == "stale_handler_generation", "Unknown stamped handlerGeneration returns stale_handler_generation refusal")
+
+	# Repeated update_handlers calls bound retained old generation snapshots.
+	for i in range(15):
+		check((await r3_res.handle.update_handlers(null, {NuxExternKey.new("abc", "lib1"): func(_c: NuxExternCall) -> NuxCallResult: return NuxCallResult.ok(i)})).ok, "Repeated update_handlers succeeds")
+	var retained_gens: Dictionary = client._nux_sessions[r3_res.handle.session_id]["box"]["generations"]
+	check(retained_gens.size() <= client.MAX_NUX_RETAINED_GENERATIONS + 1, "Obsolete handler generations are bounded during long-lived sessions")
+	bridge.standalone_event("nuxOutcome", {"sessionId": r3_res.handle.session_id, "kind": "exited"})
+	await process_frame
+
+	# Reentrant Nux.present from detach outcome listener is rejected before dispatching after nuxDetach.
+	var reentrant_client := Client.new()
+	root.add_child(reentrant_client)
+	var reentrant_bridge := Bridge.new()
+	reentrant_client._bridge = reentrant_bridge
+	reentrant_client._platform_override = "iOS"
+	var reentrant_res := await reentrant_client.nux_present(NuxSource.app_bundle("welcome"))
+	check(reentrant_res.ok and reentrant_res.handle != null, "Reentrant detach session starts")
+	var reentrant_out: Array = []
+	reentrant_res.handle.finished.connect(func(_o: NuxOutcome) -> void:
+		_capture(reentrant_out, func(): return await reentrant_client.nux_present(NuxSource.app_bundle("second"))))
+	root.remove_child(reentrant_client)
+	await process_frame
+	var present_after_detach := reentrant_bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "nuxPresent")
+	check(present_after_detach.size() == 1 and reentrant_out.size() == 1 and not reentrant_out[0].ok and reentrant_out[0].error.code == "sdkShutdown", "Reentrant nux_present during _exit_tree is blocked without dispatching after nuxDetach")
+	reentrant_client.free()
+
+	# nuxPresent operationTimeout dispatches reconciling nuxDismiss(reason='present_timeout').
+	bridge.hold = "nuxPresent"
+	var timeout_present_out: Array = []
+	_capture(timeout_present_out, func(): return await Nux.present(NuxSource.app_bundle("welcome")))
+	await process_frame
+	for pending: RefCounted in client._nux_pending.values():
+		pending.deadline = 0
+	await process_frame
+	bridge.hold = ""
+	var timeout_dismisses := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "nuxDismiss" and r.arguments.get("reason") == "present_timeout")
+	check(timeout_present_out.size() == 1 and not timeout_present_out[0].ok and timeout_present_out[0].error.code == "operationTimeout" and timeout_dismisses.size() == 1, "nuxPresent timeout dispatches reconciling nuxDismiss(present_timeout)")
+
+	Nux._set_client_for_tests(null)
+	bridge.requests.clear()
 	var options := NuxieOptions.new()
 	options.ios_api_key = "public-test-key"
 	var controller := Controller.new()

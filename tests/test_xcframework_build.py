@@ -23,9 +23,12 @@ class XCFrameworkBuildTests(unittest.TestCase):
         products = []
         for selected in ('ios-device', 'ios-simulator'):
             resource = selected + '/' + configuration + '/Nuxie_Nuxie.bundle'
+            engine_resource = selected + '/' + configuration + '/Nuxie_NuxEngine.bundle'
             (native / resource).mkdir(parents=True)
             (native / resource / 'fixture.txt').write_text('owned SDK resources')
-            products.append({'platform': selected, 'configuration': configuration, 'resourceBundles': [resource]})
+            (native / engine_resource).mkdir(parents=True)
+            (native / engine_resource / 'engine.txt').write_text('owned engine resources')
+            products.append({'platform': selected, 'configuration': configuration, 'resourceBundles': [resource, engine_resource]})
         (native / 'licenses').mkdir()
         (native / 'licenses/LICENSE').write_text('native license')
         receipt = {'schemaVersion': 1, 'sdk': 'ios', 'sourceRevision': PIN, 'sourceDirty': False, 'products': products,
@@ -77,6 +80,7 @@ class XCFrameworkBuildTests(unittest.TestCase):
                     for item in info['AvailableLibraries']:
                         framework = product / item['LibraryIdentifier'] / item['LibraryPath']
                         self.assertEqual((framework / 'Nuxie_Nuxie.bundle/fixture.txt').read_text(), 'owned SDK resources')
+                        self.assertEqual((framework / 'Nuxie_NuxEngine.bundle/engine.txt').read_text(), 'owned engine resources')
                         self.assertFalse((framework / 'Nuxie_Nuxie.bundle/unrecorded.png').exists())
                     plugin = product.parent / ('nuxie_godot_plugin.' + configuration.lower() + '.xcframework')
                     self.assertTrue(plugin.is_dir())
@@ -84,6 +88,7 @@ class XCFrameworkBuildTests(unittest.TestCase):
                     for item in plugin_info['AvailableLibraries']:
                         framework = plugin / item['LibraryIdentifier'] / item['LibraryPath']
                         self.assertEqual((framework / 'Nuxie_Nuxie.bundle/fixture.txt').read_text(), 'owned SDK resources')
+                        self.assertEqual((framework / 'Nuxie_NuxEngine.bundle/engine.txt').read_text(), 'owned engine resources')
                         self.assertFalse((framework / 'Nuxie_Nuxie.bundle/unrecorded.png').exists())
                     self.assertEqual((root / '.native/licenses/Godot.txt').read_text(), 'Godot license')
 
