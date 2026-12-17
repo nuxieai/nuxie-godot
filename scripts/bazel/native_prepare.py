@@ -65,10 +65,6 @@ def prepare(root, sdks, configuration='Debug', android_output=None, ios_platform
             if supplied:
                 products[sdk] = supplied
                 continue
-            approval = None
-            if os.environ.get('NUXIE_CI_RUNNER_POLICY_VERSION') == '2':
-                from native_producer_policy import qualification
-                approval = qualification(sdk, pins[sdk])
             source, producer = checkout(root, sdk, pins[sdk])
             if sdk == 'ios':
                 if sys.platform != 'darwin':
@@ -87,15 +83,12 @@ def prepare(root, sdks, configuration='Debug', android_output=None, ios_platform
                 command = [sys.executable, str(producer), 'prepare', '--output', str(output),
                            '--maven-version', '0.2.0-' + pins[sdk]['revision']]
             environment = dict(os.environ, NUX_RUNTIME_USE_LOCAL='0', NUX_MACHINE_USE_LOCAL='0')
-            if approval is not None:
-                from native_producer_policy import verify
-                verify(source, sdk, pins[sdk], approval)
+            if os.environ.get('NUXIE_CI_RUNNER_POLICY_VERSION') == '2':
                 command[1:1] = ['-I', '-B']
                 environment['PYTHONDONTWRITEBYTECODE'] = '1'
             subprocess.run(command, cwd=source, env=environment, check=True)
             manifest = Path(output) / 'sdk-artifacts.json'
-            if approval is not None:
-                from native_artifacts import inventory
-                inventory(manifest, sdk, pins[sdk]['revision'])
+            from native_artifacts import inventory
+            inventory(manifest, sdk, pins[sdk]['revision'])
             products[sdk] = manifest
     return products

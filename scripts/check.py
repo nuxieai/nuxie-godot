@@ -18,12 +18,15 @@ def run(args, cwd=ROOT):
 
 
 def portable():
-    engine = os.environ.get('GODOT_BIN') or str(ROOT / '.native/tools/Godot.app/Contents/MacOS/Godot')
-    if not Path(engine).is_file():
-        engine = shutil.which('godot') or ''
+    pins = json.loads((ROOT / 'NATIVE-PINS.json').read_text())
+    staged = [
+        ROOT / '.native/tools/Godot.app/Contents/MacOS/Godot',
+        ROOT / '.native/tools' / ('Godot_v' + pins['godot'] + '-stable_linux.x86_64'),
+    ]
+    candidates = [os.environ.get('GODOT_BIN'), *(str(path) for path in staged), shutil.which('godot')]
+    engine = next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), '')
     if not engine:
         raise SystemExit('Install the pinned Godot editor or set GODOT_BIN')
-    pins = json.loads((ROOT / 'NATIVE-PINS.json').read_text())
     version = subprocess.check_output([engine, '--version'], text=True).strip()
     if not version.startswith(pins['godot'] + '.stable.'):
         raise SystemExit('Use the pinned Godot editor: ' + pins['godot'])

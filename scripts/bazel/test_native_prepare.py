@@ -26,9 +26,11 @@ class NativePreparationTests(unittest.TestCase):
         self.git('init', '-q', cwd=self.upstream)
         producer = self.upstream / 'scripts/bazel/sdk.py'
         producer.parent.mkdir(parents=True)
-        producer.write_text('''import json
+        producer.write_text('''import hashlib
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 args = sys.argv[1:]
 out = Path(args[args.index('--output') + 1])
@@ -37,6 +39,18 @@ out.mkdir(parents=True, exist_ok=True)
 (out / 'env.json').write_text(json.dumps({
     'NUX_RUNTIME_USE_LOCAL': os.environ.get('NUX_RUNTIME_USE_LOCAL'),
     'NUX_MACHINE_USE_LOCAL': os.environ.get('NUX_MACHINE_USE_LOCAL'),
+    'PYTHONDONTWRITEBYTECODE': os.environ.get('PYTHONDONTWRITEBYTECODE'),
+}))
+revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+sdk = 'ios' if '--configuration' in args else 'android'
+artifacts = [{'kind': 'file', 'path': name, 'size': (out / name).stat().st_size,
+              'sha256': hashlib.sha256((out / name).read_bytes()).hexdigest()}
+             for name in ('invocation.json', 'env.json')]
+if os.environ.get('TEST_PRODUCER_REVISION'):
+    revision = os.environ['TEST_PRODUCER_REVISION']
+(out / 'sdk-artifacts.json').write_text(json.dumps({
+    'schemaVersion': 1, 'sdk': sdk, 'sourceRevision': revision, 'sourceDirty': False,
+    'artifacts': artifacts,
 }))
 ''')
         (self.upstream / 'SDK.txt').write_text('original SDK source\n')
@@ -59,8 +73,23 @@ out.mkdir(parents=True, exist_ok=True)
         self.assertIn('0.2.0-' + self.revision, args)
         self.assertIn(str(output), args)
         env = json.loads((output / 'env.json').read_text())
-        self.assertEqual(env, {'NUX_RUNTIME_USE_LOCAL': '0', 'NUX_MACHINE_USE_LOCAL': '0'})
+        self.assertEqual(env['NUX_RUNTIME_USE_LOCAL'], '0')
+        self.assertEqual(env['NUX_MACHINE_USE_LOCAL'], '0')
         self.assertFalse((self.upstream / '.native').exists())
+
+    def test_policy_v2_prepares_without_host_qualification_while_keeping_pin_and_receipt_guards(self):
+        with patch.dict(os.environ, {'NUXIE_CI_RUNNER_POLICY_VERSION': '2',
+                                     'NUX_RUNTIME_USE_LOCAL': '1', 'NUX_MACHINE_USE_LOCAL': '1'}):
+            selected = prepare(self.root, ['android'])
+        output = self.root / '.native/artifacts/android'
+        self.assertEqual(selected, {'android': output / 'sdk-artifacts.json'})
+        env = json.loads((output / 'env.json').read_text())
+        self.assertEqual(env, {'NUX_RUNTIME_USE_LOCAL': '0', 'NUX_MACHINE_USE_LOCAL': '0',
+                               'PYTHONDONTWRITEBYTECODE': '1'})
+        with patch.dict(os.environ, {'NUXIE_CI_RUNNER_POLICY_VERSION': '2',
+                                     'TEST_PRODUCER_REVISION': '0' * 40}):
+            with self.assertRaisesRegex(ValueError, 'NATIVE-PINS'):
+                prepare(self.root, ['android'])
 
     def test_modified_native_source_is_preserved(self):
         (self.root / '.native').mkdir()
