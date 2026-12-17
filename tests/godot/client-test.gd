@@ -62,6 +62,24 @@ class Bridge extends RefCounted:
 				result = {"all": snapshot().all}
 			"navigate":
 				result = {"handled": true}
+			"canHandleWebClaimUrl":
+				result = {"canHandle": str(args.get("url", "")).contains("/r/")}
+			"handleDeepLink":
+				if str(args.get("url", "")).contains("/r/"):
+					result = {"result": {"status": "redeemed", "outcome": "folded_web_person", "kind": "web_claim", "isBreakoutReturn": false, "personId": "p1", "verifiedEmail": "alice@example.com", "stripeCustomerId": "cus_1", "entitlements": {"pro": true}, "features": {"pro": {"active": true, "unlimited": true, "balance": null, "endsAtMs": 1800000000000}}, "webContext": {"experienceId": "exp_1", "productId": "prod_1", "returnScreen": "welcome", "quizAnswers": {"goal": "focus", "streak": 7}, "attribution": {"utm_source": "meta"}, "values": {"plan": "yearly"}}, "breakoutId": null}}
+				else:
+					result = {"result": null}
+			"handleIntent":
+				result = {"result": null}
+			"redeemWebClaim":
+				if str(args.get("token", "")) == "tok_expired":
+					messages.append(JSON.stringify({"requestId": request.requestId, "error": {"code": "claim_expired", "message": "Claim expired", "isWebFunnelError": true, "statusCode": 410, "manageUrl": "https://demo.nuxie.app/manage", "retryAfterMs": 2500, "isRetryable": false}}))
+					return
+				result = {"status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "isBreakoutReturn": true, "personId": "p1", "verifiedEmail": null, "stripeCustomerId": null, "entitlements": {"pro": true}, "features": {}, "webContext": null, "breakoutId": "brk_1"}
+			"prepareWebBreakout", "startWebBreakout":
+				result = {"breakoutId": "brk_1", "entryUrl": "https://demo.nuxie.app/b/brk_1", "expiresAtMs": 1800000600000}
+			"openWebBreakout":
+				result = null
 		messages.append(JSON.stringify({"requestId": request.requestId} if malformed else {"requestId": request.requestId, "result": JSON.stringify(result) if result is Dictionary else result}))
 	func pop_message() -> String:
 		return messages.pop_front() if not messages.is_empty() else ""
@@ -163,6 +181,33 @@ func _run() -> void:
 	check((await client.refresh_features()).ok, "Refresh features")
 	check((await client.navigate("https://example.com/offer")).ok, "Navigate routes URL")
 	check(not (await client.navigate("")).ok, "Reject empty navigate URL")
+	var can_handle := await client.can_handle_web_claim_url("https://demo.nuxie.app/r/tok_1")
+	check(can_handle.ok and can_handle.value, "can_handle_web_claim_url matches claim URL")
+	var dl_empty := await client.handle_deep_link("https://demo.nuxie.app/home")
+	check(dl_empty.ok and dl_empty.value == null, "handle_deep_link returns null for non-claim URL")
+	var dl_hit := await client.handle_deep_link("https://demo.nuxie.app/r/tok_1")
+	check(dl_hit.ok and dl_hit.value != null and dl_hit.value.web_context != null and dl_hit.value.web_context.quiz_answers.get("goal") == "focus", "handle_deep_link decodes claim context")
+	var intent_res := await client.handle_intent("claim")
+	check(intent_res.ok and intent_res.value == null, "handle_intent returns null when no claim")
+	var redeemed := await client.redeem_web_claim("tok_brk")
+	check(redeemed.ok and redeemed.value.is_breakout_return and redeemed.value.breakout_id == "brk_1", "redeem_web_claim decodes breakout return")
+	var claim_events: Array = []
+	client.web_claim_redeemed.connect(func(r: NuxieWebClaimRedemption) -> void: claim_events.append(r.breakout_id))
+	bridge.event("webClaimRedeemed", {"identityGeneration": "0", "status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "breakoutId": "brk_stale"})
+	await process_frame
+	check(claim_events.is_empty(), "Stale identityGeneration web_claim_redeemed is dropped")
+	bridge.event("webClaimRedeemed", {"identityGeneration": client._snapshot.get("identityGeneration", "0"), "status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "breakoutId": "brk_1"})
+	await process_frame
+	check(claim_events == ["brk_1"], "web_claim_redeemed signal emits")
+	var expired_res := await client.redeem_web_claim("tok_expired")
+	check(not expired_res.ok and expired_res.error.is_web_funnel_error and expired_res.error.status_code == 410 and expired_res.error.manage_url == "https://demo.nuxie.app/manage" and expired_res.error.retry_after_ms == 2500 and not expired_res.error.is_retryable, "Structured WebFunnelError fields parsed")
+	var brk_req := NuxieWebBreakoutRequest.new("exp_paywall", "price_yearly")
+	brk_req.screen_state = {"plan": "yearly", "annual": true}
+	var prepared := await client.prepare_web_breakout(brk_req)
+	check(prepared.ok and prepared.value.breakout_id == "brk_1", "prepare_web_breakout returns session")
+	check((await client.open_web_breakout(prepared.value)).ok, "open_web_breakout succeeds")
+	var started := await client.start_web_breakout(brk_req)
+	check(started.ok and started.value.breakout_id == "brk_1", "start_web_breakout returns session")
 	check(Wire.compare("18446744073709551615", "9223372036854775807") > 0, "Exact unsigned comparison")
 	check(not Wire.decimal("18446744073709551616"), "Reject overflow")
 	check(not Wire.valid_json({"value": INF}), "Reject nonfinite JSON")

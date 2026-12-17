@@ -15,7 +15,7 @@ The `Nuxie` autoload owns one native session. Call its API on Godot's main threa
 
 `is_available()` synchronously checks the native bridge, not connectivity. `get_status()` returns a NuxieStatus with `kind` (UNCONFIGURED, CONFIGURING, READY, SHUTTING_DOWN, FAILED) and optional error. Failed configuration can be followed by explicit shutdown and a fresh configure.
 
-NuxieOptions is a Resource with `ios_api_key`, `android_api_key`, `environment` (EnvironmentKind.PRODUCTION or DEVELOPMENT), `log_level` (WARNING, DEBUG, INFO, ERROR, NONE, VERBOSE), and `experiences_enabled` (default `true`). Its `billing` defaults to native. Only the running platform's key is required. Options are copied on configuration; changing the original object does not reconfigure native state.
+NuxieOptions is a Resource with `ios_api_key`, `android_api_key`, `environment` (EnvironmentKind.PRODUCTION or DEVELOPMENT), `log_level` (WARNING, DEBUG, INFO, ERROR, NONE, VERBOSE), `experiences_enabled` (default `true`), and `web_checkout_routing` (`WebCheckoutRoutingKind.EXPERIENCE_CONTROLLED` or `PREFER_WEB_BREAKOUT`). Its `billing` defaults to native. Only the running platform's key is required. Options are copied on configuration; changing the original object does not reconfigure native state.
 
 Identity mutations are serialized: await the preceding identify/reset. Queries arriving during a transition fail clearly. Old identity queries cannot authorize a new player. An in-flight consumption may return its original customer's receipt; it does not change the new customer's snapshot.
 
@@ -26,9 +26,12 @@ Every awaited result has `ok` and `error`. Data results have a typed `value` on 
 - NuxieIdentityResult → NuxieIdentity.
 - NuxieFeatureResult → NuxieFeatureAccess.
 - NuxieUsageResult → NuxieUsageReceipt.
+- NuxieBoolResult → bool.
+- NuxieWebClaimResult → nullable NuxieWebClaimRedemption.
+- NuxieWebBreakoutResult → NuxieWebBreakoutSession.
 - NuxieResult acknowledges an operation with no value.
 
-Errors contain `code`, `message`, and copied `details`. Client codes include `unsupportedPlatform`, `invalidArgument`, `notConfigured`, `alreadyConfigured`, `lifecycleBusy`, `identityChanged`, `sdkShutdown`, `operationTimeout`, `invalidResponse`, and `incompatibleBridge`. Native errors retain their bridge code. Do not branch on message text.
+Errors contain `code`, `message`, and copied `details`, plus optional Web Funnel fields (`is_web_funnel_error`, `status_code`, `manage_url`, `retry_after_ms`, `is_retryable`). Client codes include `unsupportedPlatform`, `invalidArgument`, `notConfigured`, `alreadyConfigured`, `lifecycleBusy`, `identityChanged`, `sdkShutdown`, `operationTimeout`, `invalidResponse`, and `incompatibleBridge`. Native errors retain their bridge code. Do not branch on message text.
 
 The client retains completion before notifying waiters. Normal native calls have a 90-second foreground dispatcher timeout. Timeout/shutdown stops waiting; it does not reverse a completed debit. Retry durable usage with the same operation ID. OS suspension can delay Godot code and therefore timeout delivery until the app resumes.
 
@@ -54,7 +57,20 @@ Receipt fields (`NuxieUsageReceipt`): `feature_id`, `operation`, `amount`, `spen
 | `identity_changed` | NuxieIdentity |
 | `features_changed` | NuxieFeatureSnapshot |
 | `app_action_received` | NuxieAppAction: name, payload, typed Experience context (`experience_id`, `experience_version`) |
+| `web_claim_redeemed` | NuxieWebClaimRedemption emitted when a Web2App or Breakout return claim is redeemed |
 | `error_received` | NuxieError for unsolicited protocol errors |
+
+## Web Funnels & App2Web Breakout
+
+| Method | Awaited result | Behavior |
+| --- | --- | --- |
+| `can_handle_web_claim_url(url, claim_query_parameter = "")` | NuxieBoolResult | Checks whether a URL carries a Nuxie Web2App `/r/<token>` or query claim link (safe to call before `configure()`). |
+| `handle_deep_link(url, claim_query_parameter = "")` | NuxieWebClaimResult | Redeems a claim link if present, refreshes entitlements, and returns nullable `NuxieWebClaimRedemption`. |
+| `handle_intent(claim_query_parameter = "")` | NuxieWebClaimResult | Android helper that inspects and redeems the active launch/resume Activity `Intent` (`value == null` on iOS). |
+| `redeem_web_claim(token)` | NuxieWebClaimResult | Redeems a raw claim token directly. |
+| `prepare_web_breakout(NuxieWebBreakoutRequest)` | NuxieWebBreakoutResult | Pre-stages a `NuxieWebBreakoutSession`. |
+| `open_web_breakout(NuxieWebBreakoutSession)` | NuxieResult | Opens a prepared Breakout session in the external browser and arms foreground reconciliation. |
+| `start_web_breakout(NuxieWebBreakoutRequest)` | NuxieWebBreakoutResult | Prepares and immediately opens an App2Web Breakout checkout session. |
 
 Connect before reading current state. Disconnect on scene exit, even if keeping the Node alive for reuse. Callbacks use the Godot thread. The dispatcher processes at most 128 envelopes per frame and runs through SceneTree pause. The game owns pause/audio/input policy. Native OS suspension is separate from scene pause.
 

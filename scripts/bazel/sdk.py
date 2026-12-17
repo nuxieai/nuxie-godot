@@ -212,10 +212,10 @@ def ios_xcframework(configuration):
                     verify_binary_platform(binary, native_platform, architecture)
                 if library.suffix == '.framework':
                     matches = [product for product in receipt['products'] if product['platform'] == native_platform and product['configuration'] == configuration]
-                    if len(matches) != 1 or len(matches[0]['resourceBundles']) != 1:
-                        raise ValueError('Prepared native products must carry one matching resource bundle')
-                    resource = matches[0]['resourceBundles'][0]
-                    copy_verified_tree(native, resource, library / Path(resource).name, files, links)
+                    if len(matches) != 1 or not matches[0]['resourceBundles']:
+                        raise ValueError('Prepared native products must carry matching resource bundles')
+                    for resource in matches[0]['resourceBundles']:
+                        copy_verified_tree(native, resource, library / Path(resource).name, files, links)
             name = 'nuxie_godot_plugin' if label == '//:ios_plugin_xcframework' else MODULE
             publish_tree(bundle, destination / (name + '.' + configuration.lower() + '.xcframework'))
     licenses = ROOT / '.native/licenses'

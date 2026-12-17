@@ -131,6 +131,7 @@ native.artifacts(
         "@bridge_maven//:org_jetbrains_kotlin_kotlin_stdlib": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21",
         "@bridge_maven//:androidx_sqlite_sqlite_framework": "androidx.sqlite:sqlite-framework:2.6.2",
         "@bridge_maven//:androidx_browser_browser": "androidx.browser:browser:1.8.0",
+        "@bridge_maven//:androidx_fragment_fragment": "androidx.fragment:fragment:1.3.6",
         "@bridge_maven//:org_jetbrains_kotlinx_kotlinx_serialization_json": "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.2",
     },
 )
