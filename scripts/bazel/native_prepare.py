@@ -84,8 +84,11 @@ def prepare(root, sdks, configuration='Debug', android_output=None, ios_platform
                            '--maven-version', '0.2.0-' + pins[sdk]['revision']]
             environment = dict(os.environ, NUX_RUNTIME_USE_LOCAL='0', NUX_MACHINE_USE_LOCAL='0')
             if os.environ.get('NUXIE_CI_RUNNER_POLICY_VERSION') == '2':
-                command[1:1] = ['-I', '-B']
+                command[1:1] = ['-B']
                 environment['PYTHONDONTWRITEBYTECODE'] = '1'
+                environment['_NUXIE_POOL_NESTED'] = '1'
+            elif os.environ.get('NUXIE_HOMELAB') == '0' or os.environ.get('NUXIE_EXECUTION') == 'local':
+                environment['_NUXIE_POOL_NESTED'] = '1'
             subprocess.run(command, cwd=source, env=environment, check=True)
             manifest = Path(output) / 'sdk-artifacts.json'
             from native_artifacts import inventory

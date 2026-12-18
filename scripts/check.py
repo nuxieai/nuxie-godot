@@ -11,8 +11,18 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def step_timeout(args):
+    if os.environ.get('_NUXIE_SDK_SNAPSHOT') == '1':
+        return 86400
+    if (os.environ.get('CI') in ('1', 'true') or os.environ.get('NUXIE_CI_RUNNER_POLICY_VERSION') == '2') and any(
+        part in ('scripts/prepare-native.py', 'scripts/check-ios.py') for part in args
+    ):
+        return 3600
+    return 900
+
+
 def run(args, cwd=ROOT, env=None):
-    result = subprocess.run(args, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=86400 if os.environ.get('_NUXIE_SDK_SNAPSHOT') == '1' else 900)
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=step_timeout(args))
     print(result.stdout, flush=True)
     if result.returncode or 'SCRIPT ERROR:' in result.stdout:
         raise SystemExit('Check failed: ' + ' '.join(args))

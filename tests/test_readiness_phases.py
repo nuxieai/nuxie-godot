@@ -43,3 +43,10 @@ class ReadinessPhaseTests(unittest.TestCase):
             with patch.object(check,'ROOT',root),patch.dict(os.environ,{'GODOT_BIN':''}),patch.object(shutil,'which',return_value=None),patch.object(check.subprocess,'check_output',return_value='4.7.2.stable.official'),patch.object(check,'run',side_effect=record):
                 check.portable()
             self.assertEqual(runs[1][0],str(staged))
+
+    def test_ci_native_prepare_timeout_extends_past_900s_while_portable_stays_bounded(self):
+        import os
+        with patch.dict(os.environ,{'_NUXIE_SDK_SNAPSHOT':'','NUXIE_CI_RUNNER_POLICY_VERSION':'2','CI':'1'}):
+            self.assertEqual(check.step_timeout(['python3','scripts/prepare-native.py','--platform','ios']),3600)
+            self.assertEqual(check.step_timeout(['python3','scripts/check-ios.py']),3600)
+            self.assertEqual(check.step_timeout(['godot','--headless','--import']),900)
