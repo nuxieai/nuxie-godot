@@ -40,6 +40,7 @@ out.mkdir(parents=True, exist_ok=True)
     'NUX_RUNTIME_USE_LOCAL': os.environ.get('NUX_RUNTIME_USE_LOCAL'),
     'NUX_MACHINE_USE_LOCAL': os.environ.get('NUX_MACHINE_USE_LOCAL'),
     'PYTHONDONTWRITEBYTECODE': os.environ.get('PYTHONDONTWRITEBYTECODE'),
+    '_NUXIE_POOL_NESTED': os.environ.get('_NUXIE_POOL_NESTED'),
 }))
 revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 sdk = 'ios' if '--configuration' in args else 'android'
@@ -85,11 +86,18 @@ if os.environ.get('TEST_PRODUCER_REVISION'):
         self.assertEqual(selected, {'android': output / 'sdk-artifacts.json'})
         env = json.loads((output / 'env.json').read_text())
         self.assertEqual(env, {'NUX_RUNTIME_USE_LOCAL': '0', 'NUX_MACHINE_USE_LOCAL': '0',
-                               'PYTHONDONTWRITEBYTECODE': '1'})
+                               'PYTHONDONTWRITEBYTECODE': '1', '_NUXIE_POOL_NESTED': '1'})
         with patch.dict(os.environ, {'NUXIE_CI_RUNNER_POLICY_VERSION': '2',
                                      'TEST_PRODUCER_REVISION': '0' * 40}):
             with self.assertRaisesRegex(ValueError, 'NATIVE-PINS'):
                 prepare(self.root, ['android'])
+
+    def test_local_execution_keeps_nested_producer_local(self):
+        with patch.dict(os.environ, {'NUXIE_EXECUTION': 'local'}):
+            prepare(self.root, ['android'])
+        output = self.root / '.native/artifacts/android'
+        env = json.loads((output / 'env.json').read_text())
+        self.assertEqual(env['_NUXIE_POOL_NESTED'], '1')
 
     def test_modified_native_source_is_preserved(self):
         (self.root / '.native').mkdir()
