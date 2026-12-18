@@ -206,9 +206,11 @@ internal class GodotNuxStandaloneBridge(
   }
 
   fun cancelAll(reason: String) {
-    // Release active session handles without calling handle.dismiss() so
+    // Tear down active session handles without calling handle.dismiss() so
     // persisted checkpoints survive scene exit / app quit.
+    val active = sessions.values.toList()
     sessions.clear()
+    active.forEach { runCatching { it.handle.teardown() } }
     synchronized(generationLock) {
       handlerGenerations.clear()
       canceledBeforePresent.clear()
@@ -490,13 +492,7 @@ internal class GodotNuxStandaloneBridge(
         val bundleId = obj.optString("bundleId", "")
         val minimumVersion = obj.optLong("minimumVersion")
         val enforceMonotonic = obj.optBoolean("enforceMonotonicVersion", false)
-        val trustDomain = obj.optString("antiRollbackTrustDomain", "").trim().takeIf { it.isNotEmpty() }
-        if (enforceMonotonic && trustDomain != null) {
-          throw GodotNuxBridgeFailure(
-            "unsupportedOperation",
-            "Android NuxTrustPolicy.Signed does not yet support antiRollbackTrustDomain across key rotation; omit antiRollbackTrustDomain or wait for native Android SDK support.",
-          )
-        }
+        val trustDomain = obj.optPrimitive("antiRollbackTrustDomain")?.takeIf { it.isString }?.content
         val watermarkFile = obj.optString("watermarkStoragePath", "").takeIf { it.isNotEmpty() }?.let(::File)
         NuxTrustPolicy.Signed(
           publicKeys = keys,
@@ -506,6 +502,7 @@ internal class GodotNuxStandaloneBridge(
           clockSkewToleranceMillis = obj.optLong("clockSkewToleranceMs") ?: NuxTrustPolicy.Signed.DEFAULT_CLOCK_SKEW_MILLIS,
           enforceMonotonicVersion = enforceMonotonic,
           watermarkStoreFile = watermarkFile,
+          antiRollbackTrustDomain = trustDomain,
         )
       }
       else -> throw GodotNuxBridgeFailure("invalidTrustPolicy", "Unknown NuxTrustPolicy kind '$kind'.")

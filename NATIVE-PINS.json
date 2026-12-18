@@ -4,10 +4,10 @@
   "godot": "4.7.2",
   "ios": {
     "repository": "https://github.com/nuxieai/nuxie-ios.git",
-    "revision": "d96f30fd99a4f7512f063178c4409b0a93663450"
+    "revision": "c35f97a3cfa8e75c9f750a6e751955239fd7b8fc"
   },
   "android": {
     "repository": "https://github.com/nuxieai/nuxie-android.git",
-    "revision": "bed137477d51d8c3229b89db08fe6ccef01e5a68"
+    "revision": "10d198912f72cf01c8247c870ef18740498c120b"
   }
 }

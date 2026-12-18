@@ -324,13 +324,16 @@ internal final class GodotNuxStandaloneBridge: @unchecked Sendable {
     products.forEach { $0.continuation.resume(returning: .failure(NuxStoreError.other(reason))) }
     hasCalls.forEach { $0.continuation.resume(returning: .failure(NuxStoreError.other(reason))) }
     statuses.forEach { $0.continuation.resume(returning: .failed) }
-    // Release active session handles and overlay windows synchronously without
+    // Tear down active session handles and overlay windows synchronously without
     // calling handle.dismiss() so persisted checkpoints survive scene exit / app quit.
     let activeSessions = Array(sessions.values)
     sessions.removeAll()
     canceledBeforePresent.removeAll()
     canceledBeforePresentOrder.removeAll()
-    activeSessions.forEach { $0.overlayHost.tearDown(immediate: true) }
+    activeSessions.forEach {
+      $0.handle.teardown()
+      $0.overlayHost.tearDown(immediate: true)
+    }
   }
 
   private func cancelPending(sessionId: String, reason: String) {
