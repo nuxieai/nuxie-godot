@@ -26,7 +26,7 @@ class NuxStandaloneBridgeTest {
     )
   }
 
-  @Test fun rejectsAntiRollbackTrustDomainAndInlineOnlyFailClosed() {
+  @Test fun parsesAntiRollbackTrustDomainAndRejectsInlineOnlyFailClosed() {
     val trustDomainJson = """
       {
         "kind": "signed",
@@ -36,10 +36,11 @@ class NuxStandaloneBridgeTest {
         "antiRollbackTrustDomain": "com.example.cdn"
       }
     """.trimIndent()
-    val trustErr = assertThrows(GodotNuxBridgeFailure::class.java) {
-      GodotNuxStandaloneBridge.parseTrustPolicy(GodotNuxStandaloneBridge.parseJsonObject(trustDomainJson, "trust"))
-    }
-    assertEquals("unsupportedOperation", trustErr.code)
+    val trustDomainPolicy = GodotNuxStandaloneBridge.parseTrustPolicy(
+      GodotNuxStandaloneBridge.parseJsonObject(trustDomainJson, "trust"),
+    )
+    assertTrue(trustDomainPolicy is NuxTrustPolicy.Signed)
+    assertEquals("com.example.cdn", (trustDomainPolicy as NuxTrustPolicy.Signed).antiRollbackTrustDomain)
 
     val validSignedJson = """
       {
@@ -51,6 +52,20 @@ class NuxStandaloneBridgeTest {
     """.trimIndent()
     val parsedPolicy = GodotNuxStandaloneBridge.parseTrustPolicy(GodotNuxStandaloneBridge.parseJsonObject(validSignedJson, "trust"))
     assertTrue(parsedPolicy is NuxTrustPolicy.Signed)
+    assertEquals(null, (parsedPolicy as NuxTrustPolicy.Signed).antiRollbackTrustDomain)
+
+    val blankDomainJson = """
+      {
+        "kind": "signed",
+        "publicKeys": [{"key": "nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="}],
+        "bundleId": "com.example.welcome",
+        "enforceMonotonicVersion": true,
+        "antiRollbackTrustDomain": "   "
+      }
+    """.trimIndent()
+    assertThrows(NuxError.InvalidTrustPolicy::class.java) {
+      GodotNuxStandaloneBridge.parseTrustPolicy(GodotNuxStandaloneBridge.parseJsonObject(blankDomainJson, "trust"))
+    }
 
     val modeErr = assertThrows(GodotNuxBridgeFailure::class.java) {
       GodotNuxStandaloneBridge.parsePresentationMode("inline_only")
