@@ -90,12 +90,63 @@ static func valid_scalars(data: Variant) -> bool:
 static func _nullable_string(value: Variant) -> bool:
 	return value == null or value is String
 
+static func valid_string_map(value: Variant, require_non_empty_keys: bool = false) -> bool:
+	if not value is Dictionary:
+		return false
+	for key: Variant in value:
+		if not key is String or (require_non_empty_keys and key.is_empty()) or not value[key] is String:
+			return false
+	return true
+
+static func _json_object(value: Variant) -> bool:
+	return value is Dictionary and valid_json(value)
+
+static func _nullable_return_mode(value: Variant) -> bool:
+	return value == null or (value is String and value in ["push", "replace", "go"])
+
+static func _non_negative_whole_number(value: Variant) -> bool:
+	return whole_number(value) and value >= 0 and value <= MAX_QUANTITY
+
+static func web_funnel_error(data: Dictionary) -> bool:
+	if not (data.get("code") is String and not data.code.is_empty()):
+		return false
+	if data.has("message") and not data.get("message") is String:
+		return false
+	if data.has("isWebFunnelError") and not data.get("isWebFunnelError") is bool:
+		return false
+	if data.has("isRetryable") and not data.get("isRetryable") is bool:
+		return false
+	if data.get("statusCode") != null and not whole_number(data.get("statusCode")):
+		return false
+	if not _nullable_string(data.get("manageUrl")):
+		return false
+	if data.get("retryAfterMs") != null and not _non_negative_whole_number(data.get("retryAfterMs")):
+		return false
+	return true
+
 static func web_claim_redemption(data: Dictionary) -> bool:
 	if not (data.get("status") is String and data.get("outcome") is String and data.get("kind") is String):
 		return false
-	if data.has("isBreakoutReturn") and not data.get("isBreakoutReturn") is bool:
+	if data.has("isWebSessionReturn") and not data.get("isWebSessionReturn") is bool:
 		return false
-	if not (_nullable_string(data.get("personId")) and _nullable_string(data.get("verifiedEmail")) and _nullable_string(data.get("stripeCustomerId")) and _nullable_string(data.get("breakoutId"))):
+	if data.has("cancelled") and not data.get("cancelled") is bool:
+		return false
+	if not (
+		_nullable_string(data.get("personId"))
+		and _nullable_string(data.get("verifiedEmail"))
+		and _nullable_string(data.get("stripeCustomerId"))
+		and _nullable_string(data.get("authoredExperienceId"))
+		and _nullable_string(data.get("returnRoute"))
+		and _nullable_string(data.get("sessionId"))
+	):
+		return false
+	if not _nullable_return_mode(data.get("returnMode")):
+		return false
+	if data.get("returnParams") != null and not valid_string_map(data.get("returnParams")):
+		return false
+	if data.get("persistedState") != null and not _json_object(data.get("persistedState")):
+		return false
+	if data.get("customerProperties") != null and not _json_object(data.get("customerProperties")):
 		return false
 	var entitlements: Variant = data.get("entitlements")
 	if entitlements != null:
@@ -128,14 +179,65 @@ static func web_claim_redemption(data: Dictionary) -> bool:
 			return false
 		if ctx.get("values") != null and not valid_scalars(ctx.get("values")):
 			return false
-		var attr: Variant = ctx.get("attribution")
-		if attr != null:
-			if not attr is Dictionary:
-				return false
-			for key: Variant in attr:
-				if not key is String or not attr[key] is String:
-					return false
+		if ctx.get("attribution") != null and not valid_string_map(ctx.get("attribution")):
+			return false
 	return true
 
-static func web_breakout_session(data: Dictionary) -> bool:
-	return data.get("breakoutId") is String and not data.breakoutId.is_empty() and data.get("entryUrl") is String and not data.entryUrl.is_empty() and whole_number(data.get("expiresAtMs"))
+static func web_session_request(data: Dictionary) -> bool:
+	if not (
+		_nullable_string(data.get("authoredExperienceId"))
+		and _nullable_string(data.get("experienceId"))
+		and _nullable_string(data.get("experienceVersionId"))
+		and _nullable_string(data.get("targetRoute"))
+		and _nullable_string(data.get("targetQuery"))
+		and _nullable_string(data.get("productId"))
+		and _nullable_string(data.get("locale"))
+		and _nullable_string(data.get("customerEmail"))
+	):
+		return false
+	if data.get("targetParams") != null and not valid_string_map(data.get("targetParams"), true):
+		return false
+	if data.get("persistedState") != null and not _json_object(data.get("persistedState")):
+		return false
+	var has_route: bool = data.get("targetRoute") is String and not str(data.get("targetRoute", "")).strip_edges().is_empty()
+	var has_product: bool = data.get("productId") is String and not str(data.get("productId", "")).strip_edges().is_empty()
+	if not has_route and not has_product:
+		return false
+	if has_route:
+		var has_authored: bool = data.get("authoredExperienceId") is String and not str(data.get("authoredExperienceId", "")).strip_edges().is_empty()
+		var has_exp: bool = data.get("experienceId") is String and not str(data.get("experienceId", "")).strip_edges().is_empty()
+		if not has_authored and not has_exp:
+			return false
+	return true
+
+static func web_session(data: Dictionary) -> bool:
+	return (
+		data.get("sessionId") is String
+		and not data.sessionId.strip_edges().is_empty()
+		and data.get("sessionUrl") is String
+		and not data.sessionUrl.strip_edges().is_empty()
+		and _non_negative_whole_number(data.get("expiresAtMs"))
+		and _nullable_string(data.get("precreatedStripeSessionId"))
+	)
+
+static func web_session_status(data: Dictionary) -> bool:
+	if not (data.get("sessionId") is String and not data.sessionId.strip_edges().is_empty()):
+		return false
+	if not (data.get("status") is String and data.status in ["prepared", "opened", "completed", "cancelled", "expired"]):
+		return false
+	if not (
+		_nullable_string(data.get("authoredExperienceId"))
+		and _nullable_string(data.get("targetRoute"))
+		and _nullable_string(data.get("returnRoute"))
+		and _nullable_string(data.get("claimToken"))
+	):
+		return false
+	if data.get("returnParams") != null and not valid_string_map(data.get("returnParams")):
+		return false
+	if not _nullable_return_mode(data.get("returnMode")):
+		return false
+	if data.get("persistedState") != null and not _json_object(data.get("persistedState")):
+		return false
+	if data.get("completedAtMs") != null and not _non_negative_whole_number(data.get("completedAtMs")):
+		return false
+	return _non_negative_whole_number(data.get("expiresAtMs"))
