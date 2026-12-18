@@ -13,7 +13,7 @@ The `Nuxie` autoload owns one native session. Call its API on Godot's main threa
 | `reset()` | NuxieResult | Sign out and rotate the anonymous identity. |
 | `refresh_features()` | NuxieResult | Force a fresh sync of feature access facts. |
 
-`is_available()` synchronously checks the native bridge, not connectivity. `get_status()` returns a NuxieStatus with `kind` (UNCONFIGURED, CONFIGURING, READY, SHUTTING_DOWN, FAILED) and optional error. Failed configuration can be followed by explicit shutdown and a fresh configure.
+`is_available()` synchronously checks the native bridge, not connectivity. `get_status()` returns a NuxieStatus with `kind` (UNCONFIGURED, CONFIGURING, READY, SHUTTING_DOWN, FAILED) and optional error. `diagnose()` synchronously returns a detached `Dictionary` summarizing `sdk_version`, `status`, `configured`, `distinct_id`, `feature_count`, `platform`, and actionable `hints`. Failed configuration can be followed by explicit shutdown and a fresh configure.
 
 NuxieOptions is a Resource with `ios_api_key`, `android_api_key`, `environment` (EnvironmentKind.PRODUCTION or DEVELOPMENT), `log_level` (WARNING, DEBUG, INFO, ERROR, NONE, VERBOSE), and `experiences_enabled` (default `true`). Its `billing` defaults to native. Only the running platform's key is required. Options are copied on configuration; changing the original object does not reconfigure native state.
 

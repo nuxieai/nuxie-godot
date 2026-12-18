@@ -11,6 +11,7 @@ signal error_received(error: NuxieError)
 
 const Wire = preload("internal/wire.gd")
 const Waiter = preload("internal/waiter.gd")
+const SDK_VERSION := "0.12.0"
 const CALLBACK_BUDGET := 128
 const OPERATION_TIMEOUT_MS := 90000
 const MAX_NUX_DRAINING_SESSIONS := 32
@@ -92,6 +93,43 @@ func get_feature_snapshot() -> NuxieFeatureSnapshot:
 
 func get_feature_state(feature_id: String) -> NuxieFeatureState:
 	return get_feature_snapshot().select(feature_id)
+
+func diagnose() -> Dictionary:
+	var status_names := ["unconfigured", "configuring", "ready", "shutting_down", "failed"]
+	var status_name: String = status_names[_status] if _status >= 0 and _status < status_names.size() else "unknown"
+	var configured := _status == NuxieStatus.Kind.READY
+	var platform := _platform_override if not _platform_override.is_empty() else OS.get_name()
+	var all_features: Variant = _snapshot.get("all")
+	var feature_count: int = all_features.size() if all_features is Dictionary else 0
+	var hints: Array[String] = []
+	if not is_available():
+		hints.append("Native NuxieGodot plugin is unavailable on this platform; run on iOS or Android with the prepared addon enabled.")
+	match _status:
+		NuxieStatus.Kind.UNCONFIGURED:
+			hints.append("Call await Nuxie.configure(options) before using cloud features.")
+		NuxieStatus.Kind.CONFIGURING:
+			hints.append("Nuxie.configure() is in progress; await completion before issuing commands.")
+		NuxieStatus.Kind.SHUTTING_DOWN:
+			hints.append("Nuxie.shutdown() is in progress; await completion before reconfiguring.")
+		NuxieStatus.Kind.FAILED:
+			if _last_error != null:
+				hints.append("Last lifecycle error (%s): %s. Call await Nuxie.shutdown() before retrying configure()." % [_last_error.code, _last_error.message])
+			else:
+				hints.append("SDK is in failed state; call await Nuxie.shutdown() before retrying configure().")
+		NuxieStatus.Kind.READY:
+			if str(_snapshot.get("state", "unknown")) == "unknown":
+				hints.append("Feature snapshot is still unknown; wait for features_changed or call await Nuxie.refresh_features().")
+			if _customer.is_empty():
+				hints.append("Identity has not hydrated yet; await Nuxie.get_identity().")
+	return {
+		"sdk_version": SDK_VERSION,
+		"status": status_name,
+		"configured": configured,
+		"distinct_id": _customer,
+		"feature_count": feature_count,
+		"platform": platform,
+		"hints": hints,
+	}
 
 func configure(options: NuxieOptions) -> NuxieResult:
 	if options == null:

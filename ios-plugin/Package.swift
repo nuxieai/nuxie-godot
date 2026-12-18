@@ -4,7 +4,7 @@ import Foundation
 
 let pinsURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("NATIVE-PINS.json")
 let pins = try JSONSerialization.jsonObject(with: Data(contentsOf: pinsURL)) as! [String: Any]
-let ios = pins["ios"] as! [String: String]
+let ios = pins["ios"] as! [String: Any]
 
 let package = Package(
   name: "NuxieGodotBridge",
@@ -20,8 +20,8 @@ let package = Package(
   ],
   dependencies: [
     .package(
-      url: ios["repository"]!,
-      revision: ios["revision"]!
+      url: ios["repository"] as! String,
+      revision: ios["revision"] as! String
     )
   ],
   targets: [
@@ -34,7 +34,11 @@ let package = Package(
     ),
     .testTarget(
       name: "NuxieGodotBridgeTests",
-      dependencies: ["NuxieGodotBridge"]
+      dependencies: [
+        "NuxieGodotBridge",
+        .product(name: "Nux", package: "nuxie-ios"),
+        .product(name: "Nuxie", package: "nuxie-ios"),
+      ]
     )
   ],
   swiftLanguageModes: [.v5]

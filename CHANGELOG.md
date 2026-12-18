@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0]
+
+- Upgrades `NATIVE-PINS.json` to canonical schema v2 (`0.12.0`) pinning `nuxie-ios` (`d1899937186b4b0d58c6814440e7bcc92d863854`, `0.12.0`) and `nuxie-android` (`7365977f6d060f74150edada867d5fd14ce03025`, `0.12.0`).
+- Migrates the iOS and Android standalone Nux bridges (`NuxStandaloneBridge.swift` and `NuxStandaloneBridge.kt`) onto the shared `NuxStandaloneBridgeCore` and `NuxBridgeWire` implementations while preserving Godot's pass-through overlay window, `handlerGeneration` tracking, lossless 64-bit temporal string encoding, and checkpoint-preserving detach teardown.
+- Replaces legacy web checkout breakout APIs with generic Web Surface Sessions (`NuxieWebSessionRequest`, `NuxieWebSession`, `NuxieWebSessionStatus`, `prepare_web_session`, `open_web_session`, `get_web_session_status`, `reconcile_pending_web_session`, `redeem_web_claim_url`, `redeem_web_claim_token`, `web_claim_failed`).
+- Adds `Nuxie.diagnose() -> Dictionary` for synchronous runtime diagnostics (`sdk_version`, `status`, `configured`, `distinct_id`, `feature_count`, `platform`, `hints`).
+- Adds cross-wrapper wire conformance tests covering `nux-bridge-conformance.json` vectors across iOS, Android, and GDScript.
+
 ## [0.11.0]
 
 - Resets wrapper version to `0.11.0` and pins `nuxie-ios` (`7366c7cac09ba0b0cade666b357fb02a5bb356c0`) and `nuxie-android` (`bc7cadb0c93dc22c326ee4acdaa864326af1ca95`).

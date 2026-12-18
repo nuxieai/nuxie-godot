@@ -7,7 +7,7 @@ plugins {
 
 val pins = groovy.json.JsonSlurper().parse(rootProject.file("NATIVE-PINS.json")) as Map<*, *>
 val androidRevision = (pins["android"] as Map<*, *>)["revision"] as String
-val godotVersion = pins["godot"] as String
+val godotVersion = ((pins["host"] as? Map<*, *>)?.get("godot") ?: pins["godot"]) as String
 val pluginName = "NuxieGodot"
 val pluginPackageName = "ai.nuxie.godot"
 
