@@ -69,19 +69,32 @@ class Bridge extends RefCounted:
 				result = {"canHandle": str(args.get("url", "")).contains("/r/")}
 			"handleDeepLink":
 				if str(args.get("url", "")).contains("/r/"):
-					result = {"result": {"status": "redeemed", "outcome": "folded_web_person", "kind": "web_claim", "isBreakoutReturn": false, "personId": "p1", "verifiedEmail": "alice@example.com", "stripeCustomerId": "cus_1", "entitlements": {"pro": true}, "features": {"pro": {"active": true, "unlimited": true, "balance": null, "endsAtMs": 1800000000000}}, "webContext": {"experienceId": "exp_1", "productId": "prod_1", "returnScreen": "welcome", "quizAnswers": {"goal": "focus", "streak": 7}, "attribution": {"utm_source": "meta"}, "values": {"plan": "yearly"}}, "breakoutId": null}}
+					result = {"result": {"status": "redeemed", "outcome": "folded_web_person", "kind": "web_claim", "isWebSessionReturn": false, "personId": "p1", "verifiedEmail": "alice@example.com", "stripeCustomerId": "cus_1", "entitlements": {"pro": true}, "features": {"pro": {"active": true, "unlimited": true, "balance": null, "endsAtMs": 1800000000000}}, "customerProperties": {"goal": "focus", "tags": ["a", "b"], "meta": {"tier": 2}}, "webContext": {"experienceId": "exp_1", "productId": "prod_1", "returnScreen": "welcome", "quizAnswers": {"goal": "focus", "streak": 7}, "attribution": {"utm_source": "meta"}, "values": {"plan": "yearly"}}, "authoredExperienceId": null, "returnRoute": null, "returnParams": null, "returnMode": null, "persistedState": null, "sessionId": null, "cancelled": false}}
 				else:
 					result = {"result": null}
 			"handleIntent":
 				result = {"result": null}
-			"redeemWebClaim":
+			"redeemWebClaimUrl":
+				if not str(args.get("url", "")).contains("/r/"):
+					messages.append(JSON.stringify({"requestId": request.requestId, "error": {"code": "invalid_url", "message": "URL does not carry a valid web claim token.", "isWebFunnelError": true, "isRetryable": false}}))
+					return
+				result = {"status": "redeemed", "outcome": "same_person", "kind": "web_session_return", "isWebSessionReturn": true, "personId": "p1", "verifiedEmail": null, "stripeCustomerId": null, "entitlements": {"pro": true}, "features": {}, "customerProperties": {"plan": "annual"}, "webContext": null, "authoredExperienceId": "auth_paywall", "returnRoute": "post_checkout", "returnParams": {"plan": "annual"}, "returnMode": "push", "persistedState": {"step": 3, "answers": ["pro"], "cleared": null}, "sessionId": "wss_1", "cancelled": false}
+			"redeemWebClaimToken":
 				if str(args.get("token", "")) == "tok_expired":
 					messages.append(JSON.stringify({"requestId": request.requestId, "error": {"code": "claim_expired", "message": "Claim expired", "isWebFunnelError": true, "statusCode": 410, "manageUrl": "https://demo.nuxie.app/manage", "retryAfterMs": 2500, "isRetryable": false}}))
 					return
-				result = {"status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "isBreakoutReturn": true, "personId": "p1", "verifiedEmail": null, "stripeCustomerId": null, "entitlements": {"pro": true}, "features": {}, "webContext": null, "breakoutId": "brk_1"}
-			"prepareWebBreakout", "startWebBreakout":
-				result = {"breakoutId": "brk_1", "entryUrl": "https://demo.nuxie.app/b/brk_1", "expiresAtMs": 1800000600000}
-			"openWebBreakout":
+				result = {"status": "redeemed", "outcome": "same_person", "kind": "web_session_return", "isWebSessionReturn": true, "personId": "p1", "verifiedEmail": null, "stripeCustomerId": null, "entitlements": {"pro": true}, "features": {}, "customerProperties": {}, "webContext": null, "authoredExperienceId": "auth_paywall", "returnRoute": "fallback", "returnParams": {"source": "cancel"}, "returnMode": "replace", "persistedState": {"abandoned": true}, "sessionId": "wss_1", "cancelled": true}
+			"prepareWebSession":
+				result = {"sessionId": "wss_1", "sessionUrl": "https://demo.nuxie.app/s/wss_1", "expiresAtMs": 1800000600000, "precreatedStripeSessionId": "cs_test_1"}
+			"openWebSession":
+				if args.has("webSession"):
+					result = JSON.parse_string(args.webSession)
+				else:
+					result = {"sessionId": "wss_2", "sessionUrl": "https://demo.nuxie.app/s/wss_2", "expiresAtMs": 1800000900000, "precreatedStripeSessionId": null}
+			"getWebSessionStatus":
+				var returned_id: String = "wss_other" if str(args.sessionId) == "wss_mismatch" else str(args.sessionId)
+				result = {"sessionId": returned_id, "status": "completed", "authoredExperienceId": "auth_paywall", "targetRoute": "checkout", "returnRoute": "thanks", "returnParams": {"tier": "pro"}, "returnMode": "go", "persistedState": {"step": 4, "nested": {"done": true}}, "claimToken": "tok_reconcile", "completedAtMs": 1800000300000, "expiresAtMs": 1800000600000}
+			"reconcilePendingWebSession":
 				result = null
 			"nuxUpdateHandlers":
 				if not nux_update_handlers_error.is_empty():
@@ -598,30 +611,75 @@ func _run() -> void:
 	var dl_empty := await client.handle_deep_link("https://demo.nuxie.app/home")
 	check(dl_empty.ok and dl_empty.value == null, "handle_deep_link returns null for non-claim URL")
 	var dl_hit := await client.handle_deep_link("https://demo.nuxie.app/r/tok_1")
-	check(dl_hit.ok and dl_hit.value != null and dl_hit.value.web_context != null and dl_hit.value.web_context.quiz_answers.get("goal") == "focus", "handle_deep_link decodes claim context")
+	check(dl_hit.ok and dl_hit.value != null and dl_hit.value.web_context != null and dl_hit.value.web_context.quiz_answers.get("goal") == "focus" and dl_hit.value.customer_properties.get("goal") == "focus" and not dl_hit.value.is_web_session_return, "handle_deep_link decodes claim context and customer properties")
 	var intent_res := await client.handle_intent("claim")
 	check(intent_res.ok and intent_res.value == null, "handle_intent returns null when no claim")
-	var redeemed := await client.redeem_web_claim("tok_brk")
-	check(redeemed.ok and redeemed.value.is_breakout_return and redeemed.value.breakout_id == "brk_1", "redeem_web_claim decodes breakout return")
+	var redeemed_url := await client.redeem_web_claim_url("https://demo.nuxie.app/r/tok_session")
+	check(redeemed_url.ok and redeemed_url.value.is_web_session_return and redeemed_url.value.session_id == "wss_1" and redeemed_url.value.authored_experience_id == "auth_paywall" and redeemed_url.value.return_route == "post_checkout" and redeemed_url.value.return_params == {"plan": "annual"} and redeemed_url.value.return_mode == "push" and redeemed_url.value.persisted_state.get("step") == 3 and not redeemed_url.value.cancelled, "redeem_web_claim_url decodes web session return")
+	var invalid_claim_url := await client.redeem_web_claim_url("https://demo.nuxie.app/home")
+	check(not invalid_claim_url.ok and invalid_claim_url.error.is_web_funnel_error and invalid_claim_url.error.code == "invalid_url", "redeem_web_claim_url surfaces invalid_url")
+	var redeemed_tok := await client.redeem_web_claim_token("tok_cancel")
+	check(redeemed_tok.ok and redeemed_tok.value.is_web_session_return and redeemed_tok.value.session_id == "wss_1" and redeemed_tok.value.return_mode == "replace" and redeemed_tok.value.cancelled, "redeem_web_claim_token decodes cancelled web session return")
 	var claim_events: Array = []
-	client.web_claim_redeemed.connect(func(r: NuxieWebClaimRedemption) -> void: claim_events.append(r.breakout_id))
-	bridge.event("webClaimRedeemed", {"identityGeneration": "0", "status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "breakoutId": "brk_stale"})
+	client.web_claim_redeemed.connect(func(r: NuxieWebClaimRedemption) -> void: claim_events.append(r.session_id))
+	bridge.event("webClaimRedeemed", {"identityGeneration": "0", "status": "redeemed", "outcome": "same_person", "kind": "web_session_return", "sessionId": "wss_stale"})
 	await process_frame
 	check(claim_events.is_empty(), "Stale identityGeneration web_claim_redeemed is dropped")
-	bridge.event("webClaimRedeemed", {"identityGeneration": client._snapshot.get("identityGeneration", "0"), "status": "redeemed", "outcome": "same_person", "kind": "breakout_return", "breakoutId": "brk_1"})
+	bridge.event("webClaimRedeemed", {"identityGeneration": client._snapshot.get("identityGeneration", "0"), "status": "redeemed", "outcome": "same_person", "kind": "web_session_return", "sessionId": "wss_1", "returnRoute": "thanks", "returnMode": "go", "cancelled": false})
 	await process_frame
-	check(claim_events == ["brk_1"], "web_claim_redeemed signal emits")
+	check(claim_events == ["wss_1"], "web_claim_redeemed signal emits")
+	var claim_failures: Array = []
+	client.web_claim_failed.connect(func(e: NuxieError) -> void: claim_failures.append(e))
+	bridge.event("webClaimFailed", {"identityGeneration": "0", "code": "claim_expired", "message": "Stale", "isWebFunnelError": true, "statusCode": 410, "isRetryable": false})
+	await process_frame
+	check(claim_failures.is_empty(), "Stale identityGeneration web_claim_failed is dropped")
+	bridge.event("webClaimFailed", {"identityGeneration": client._snapshot.get("identityGeneration", "0"), "code": "claim_expired", "message": "Claim expired", "isWebFunnelError": true, "statusCode": 410, "manageUrl": "https://demo.nuxie.app/manage", "retryAfterMs": 1500, "isRetryable": false})
+	await process_frame
+	check(claim_failures.size() == 1 and claim_failures[0].code == "claim_expired" and claim_failures[0].is_web_funnel_error and claim_failures[0].status_code == 410 and claim_failures[0].retry_after_ms == 1500, "web_claim_failed signal emits structured error")
 	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "features": {"pro": {"active": "false", "unlimited": false}}}), "Reject malformed nested feature types")
-	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "isBreakoutReturn": "yes"}), "Reject non-boolean isBreakoutReturn")
-	var expired_res := await client.redeem_web_claim("tok_expired")
+	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "isWebSessionReturn": "yes"}), "Reject non-boolean isWebSessionReturn")
+	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "cancelled": "no"}), "Reject non-boolean cancelled")
+	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "returnMode": "pop"}), "Reject unknown returnMode")
+	check(not Wire.web_claim_redemption({"status": "redeemed", "outcome": "same_person", "kind": "web_claim", "returnParams": {"a": 1}}), "Reject non-string returnParams")
+	check(not Wire.web_session_request({}), "Reject empty web session request")
+	check(not Wire.web_session_request({"targetRoute": "checkout"}), "Reject targetRoute without experience identifier")
+	check(Wire.web_session_request({"productId": "price_yearly"}), "Accept product-only web session request")
+	check(not Wire.web_session({"sessionId": "wss_1", "sessionUrl": "https://demo.nuxie.app/s/1", "expiresAtMs": -1}), "Reject negative web session expiry")
+	check(not Wire.web_session_status({"sessionId": "wss_1", "status": "unknown", "expiresAtMs": 1800000600000}), "Reject unknown web session lifecycle status")
+	check(not Wire.web_funnel_error({"code": "", "message": "bad"}), "Reject empty web funnel error code")
+	var expired_res := await client.redeem_web_claim_token("tok_expired")
 	check(not expired_res.ok and expired_res.error.is_web_funnel_error and expired_res.error.status_code == 410 and expired_res.error.manage_url == "https://demo.nuxie.app/manage" and expired_res.error.retry_after_ms == 2500 and not expired_res.error.is_retryable, "Structured WebFunnelError fields parsed")
-	var brk_req := NuxieWebBreakoutRequest.new("exp_paywall", "price_yearly")
-	brk_req.screen_state = {"plan": "yearly", "annual": true}
-	var prepared := await client.prepare_web_breakout(brk_req)
-	check(prepared.ok and prepared.value.breakout_id == "brk_1", "prepare_web_breakout returns session")
-	check((await client.open_web_breakout(prepared.value)).ok, "open_web_breakout succeeds")
-	var started := await client.start_web_breakout(brk_req)
-	check(started.ok and started.value.breakout_id == "brk_1", "start_web_breakout returns session")
+	var ws_req := NuxieWebSessionRequest.new()
+	ws_req.authored_experience_id = "auth_paywall"
+	ws_req.target_route = "checkout"
+	ws_req.target_params = {"plan": "yearly"}
+	ws_req.target_query = "coupon=SAVE20"
+	ws_req.persisted_state = {"plan": "yearly", "annual": true, "steps": [1, 2], "meta": {"cleared": null}, "tiny": 1e-40, "precise": 1.234567890123456}
+	ws_req.product_id = "price_yearly"
+	ws_req.locale = "en-US"
+	ws_req.customer_email = "alice@example.com"
+	var prepared := await client.prepare_web_session(ws_req)
+	check(prepared.ok and prepared.value.session_id == "wss_1" and prepared.value.session_url == "https://demo.nuxie.app/s/wss_1" and prepared.value.precreated_stripe_session_id == "cs_test_1", "prepare_web_session returns session")
+	var prep_reqs := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "prepareWebSession")
+	var prep_decoded: Dictionary = JSON.parse_string(prep_reqs[-1].arguments.request)
+	check(prep_decoded.persistedState.tiny > 0.0 and abs(prep_decoded.persistedState.precise - 1.234567890123456) < 1e-15, "prepare_web_session preserves float precision in persisted_state")
+	var opened_prepared := await client.open_web_session(prepared.value)
+	check(opened_prepared.ok and opened_prepared.value.session_id == "wss_1", "open_web_session opens prepared session")
+	var opened_request := await client.open_web_session(ws_req)
+	check(opened_request.ok and opened_request.value.session_id == "wss_2" and opened_request.value.precreated_stripe_session_id == null, "open_web_session opens request")
+	var open_reqs := bridge.requests.filter(func(r: Dictionary) -> bool: return r.method == "openWebSession" and r.arguments.has("request"))
+	var open_decoded: Dictionary = JSON.parse_string(open_reqs[-1].arguments.request)
+	check(open_decoded.persistedState.tiny > 0.0 and abs(open_decoded.persistedState.precise - 1.234567890123456) < 1e-15, "open_web_session(request) preserves float precision in persisted_state")
+	var bad_req := NuxieWebSessionRequest.new()
+	bad_req.target_route = "checkout"
+	check(not (await client.prepare_web_session(bad_req)).ok, "prepare_web_session rejects target_route without experience ID")
+	check(not (await client.open_web_session("invalid")).ok, "open_web_session rejects unsupported argument type")
+	var ws_status := await client.get_web_session_status("wss_1")
+	check(ws_status.ok and ws_status.value.session_id == "wss_1" and ws_status.value.status == "completed" and ws_status.value.authored_experience_id == "auth_paywall" and ws_status.value.target_route == "checkout" and ws_status.value.return_route == "thanks" and ws_status.value.return_params == {"tier": "pro"} and ws_status.value.return_mode == "go" and ws_status.value.persisted_state.get("step") == 4 and ws_status.value.claim_token == "tok_reconcile" and ws_status.value.completed_at_ms == 1800000300000, "get_web_session_status decodes lifecycle status")
+	var mismatched_status := await client.get_web_session_status("wss_mismatch")
+	check(not mismatched_status.ok and mismatched_status.error.code == "invalidResponse", "get_web_session_status rejects mismatched sessionId")
+	check(not (await client.get_web_session_status("   ")).ok, "get_web_session_status rejects blank session ID")
+	check((await client.reconcile_pending_web_session()).ok, "reconcile_pending_web_session succeeds")
 	check(Wire.compare("18446744073709551615", "9223372036854775807") > 0, "Exact unsigned comparison")
 	check(not Wire.decimal("18446744073709551616"), "Reject overflow")
 	check(not Wire.valid_json({"value": INF}), "Reject nonfinite JSON")

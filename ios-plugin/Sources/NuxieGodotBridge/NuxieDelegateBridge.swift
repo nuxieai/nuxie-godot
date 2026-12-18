@@ -34,6 +34,12 @@ final class NuxieDelegateBridge: NuxieDelegate {
     payload["identityGeneration"] = String(sdk.features.snapshot.identityGeneration)
     emit("webClaimRedeemed", payload)
   }
+
+  func nuxie(_ sdk: NuxieSDK, didFailWebClaim error: WebFunnelError) {
+    var payload = webFunnelErrorDictionary(error)
+    payload["identityGeneration"] = String(sdk.features.snapshot.identityGeneration)
+    emit("webClaimFailed", payload)
+  }
 }
 
 func featureAccessDictionary(_ access: FeatureAccess) -> [String: Any] {
@@ -60,6 +66,36 @@ func spendResultDictionary(_ result: SpendResult) -> [String: Any] {
   ]
 }
 
+func webFunnelErrorDictionary(_ error: WebFunnelError) -> [String: Any] {
+  var payload: [String: Any] = [
+    "isWebFunnelError": true,
+    "code": error.code,
+    "message": error.message,
+    "isRetryable": error.isRetryable,
+  ]
+  if let statusCode = error.statusCode { payload["statusCode"] = statusCode }
+  if let manageURL = error.manageURL { payload["manageUrl"] = manageURL.absoluteString }
+  if let retryAfter = error.retryAfter {
+    let ms = (retryAfter * 1_000.0).rounded()
+    if ms.isFinite && ms >= 0 && ms < Double(Int64.max) {
+      payload["retryAfterMs"] = Int64(ms)
+    }
+  }
+  return payload
+}
+
+func webJSONValueToAny(_ value: WebJSONValue) -> Any {
+  switch value {
+  case .null: return NSNull()
+  case .bool(let flag): return flag
+  case .int(let num): return num
+  case .double(let num): return num.isFinite ? num : NSNull()
+  case .string(let text): return text
+  case .array(let items): return items.map(webJSONValueToAny)
+  case .object(let entries): return entries.mapValues(webJSONValueToAny)
+  }
+}
+
 func webClaimRedemptionDictionary(_ result: WebClaimRedemptionResult) -> [String: Any] {
   let features = result.features.mapValues { access -> [String: Any] in
     [
@@ -83,22 +119,46 @@ func webClaimRedemptionDictionary(_ result: WebClaimRedemptionResult) -> [String
     "status": result.status,
     "outcome": result.outcome,
     "kind": result.kind,
-    "isBreakoutReturn": result.isBreakoutReturn,
+    "isWebSessionReturn": result.isWebSessionReturn,
     "personId": nuxieNullable(result.personId),
     "verifiedEmail": nuxieNullable(result.verifiedEmail),
     "stripeCustomerId": nuxieNullable(result.stripeCustomerId),
     "entitlements": result.entitlements,
     "features": features,
+    "customerProperties": result.customerProperties.mapValues(webJSONValueToAny),
     "webContext": nuxieNullable(webContext),
-    "breakoutId": nuxieNullable(result.breakoutId),
+    "authoredExperienceId": nuxieNullable(result.authoredExperienceId),
+    "returnRoute": nuxieNullable(result.returnRoute),
+    "returnParams": nuxieNullable(result.returnParams),
+    "returnMode": nuxieNullable(result.returnMode?.rawValue),
+    "persistedState": nuxieNullable(result.persistedState?.mapValues(webJSONValueToAny)),
+    "sessionId": nuxieNullable(result.sessionId),
+    "cancelled": result.cancelled,
   ]
 }
 
-func webBreakoutSessionDictionary(_ session: WebBreakoutSession) -> [String: Any] {
+func webSessionDictionary(_ session: WebSession) -> [String: Any] {
   [
-    "breakoutId": session.breakoutId,
-    "entryUrl": session.entryURL.absoluteString,
+    "sessionId": session.sessionId,
+    "sessionUrl": session.sessionUrl.absoluteString,
     "expiresAtMs": Int64((session.expiresAt.timeIntervalSince1970 * 1_000.0).rounded()),
+    "precreatedStripeSessionId": nuxieNullable(session.precreatedStripeSessionId),
+  ]
+}
+
+func webSessionStatusDictionary(_ status: WebSessionStatus) -> [String: Any] {
+  [
+    "sessionId": status.sessionId,
+    "status": status.status.rawValue,
+    "authoredExperienceId": nuxieNullable(status.authoredExperienceId),
+    "targetRoute": nuxieNullable(status.targetRoute),
+    "returnRoute": nuxieNullable(status.returnRoute),
+    "returnParams": nuxieNullable(status.returnParams),
+    "returnMode": nuxieNullable(status.returnMode?.rawValue),
+    "persistedState": nuxieNullable(status.persistedState?.mapValues(webJSONValueToAny)),
+    "claimToken": nuxieNullable(status.claimToken),
+    "completedAtMs": nuxieNullable(status.completedAt.map { Int64(($0.timeIntervalSince1970 * 1_000.0).rounded()) }),
+    "expiresAtMs": Int64((status.expiresAt.timeIntervalSince1970 * 1_000.0).rounded()),
   ]
 }
 

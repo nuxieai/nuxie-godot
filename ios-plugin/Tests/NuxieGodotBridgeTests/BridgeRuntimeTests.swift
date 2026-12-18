@@ -94,7 +94,7 @@ final class BridgeRuntimeTests: XCTestCase {
     XCTAssertNil(configureError)
     do {
       let configuredPayload = try parseObject(configured)
-      XCTAssertEqual(configuredPayload["nativeVersion"] as? String, "0.11.0")
+      XCTAssertEqual(configuredPayload["nativeVersion"] as? String, "0.12.0")
 
       let (_, identifyError) = await invoke(bridge, "identify", ["session": session, "customerId": "player-42", "properties": "{}"])
       XCTAssertNil(identifyError)
@@ -147,6 +147,101 @@ final class BridgeRuntimeTests: XCTestCase {
       let (_, shutdownError) = await invoke(bridge, "shutdown", ["session": session])
       XCTAssertNil(shutdownError)
       XCTAssertFalse(NuxieSDK.shared.isSetup)
+    } catch {
+      _ = await invoke(bridge, "shutdown", ["session": session])
+      throw error
+    }
+  }
+
+  @MainActor func testWebSurfaceSessionAndClaimBridgeOverLoopback() async throws {
+    let server = try LoopbackSyncServer(initialEnergy: 10)
+    defer { server.stop() }
+    setenv("NUXIE_GODOT_API_ENDPOINT", server.endpoint, 1)
+    defer { unsetenv("NUXIE_GODOT_API_ENDPOINT") }
+
+    let bridge = NuxieGodotRuntime()
+    let (preCanHandleRaw, preCanHandleError) = await invoke(bridge, "canHandleWebClaimUrl", [
+      "url": "https://demo.nuxie.app/r/tok_loopback_0123456789",
+      "options": "{}",
+    ])
+    XCTAssertNil(preCanHandleError)
+    XCTAssertEqual((try parseObject(preCanHandleRaw))["canHandle"] as? Bool, true)
+
+    let session = UUID().uuidString
+    let apiKey = "pk_test_godot_websession_\(UUID().uuidString)"
+    let (_, configureError) = await configure(bridge, session: session, apiKey: apiKey, experiencesEnabled: false)
+    XCTAssertNil(configureError)
+    do {
+      let (preparedRaw, prepareError) = await invoke(bridge, "prepareWebSession", [
+        "session": session,
+        "request": "{\"authoredExperienceId\":\"auth_paywall\",\"targetRoute\":\"checkout\",\"targetParams\":{\"plan\":\"annual\"},\"persistedState\":{\"step\":2,\"flags\":[\"a\",true]}}",
+      ])
+      XCTAssertNil(prepareError)
+      let prepared = try parseObject(preparedRaw)
+      XCTAssertEqual(prepared["sessionId"] as? String, "wss_loopback_1")
+      XCTAssertEqual(prepared["sessionUrl"] as? String, "https://demo.nuxie.app/s/wss_loopback_1")
+      XCTAssertEqual(prepared["precreatedStripeSessionId"] as? String, "cs_loopback_1")
+
+      let (statusRaw, statusError) = await invoke(bridge, "getWebSessionStatus", [
+        "session": session,
+        "sessionId": "wss_loopback_1",
+      ])
+      XCTAssertNil(statusError)
+      let status = try parseObject(statusRaw)
+      XCTAssertEqual(status["sessionId"] as? String, "wss_loopback_1")
+      XCTAssertEqual(status["status"] as? String, "completed")
+      XCTAssertEqual(status["returnRoute"] as? String, "thanks")
+      XCTAssertEqual(status["returnMode"] as? String, "push")
+      XCTAssertEqual(status["claimToken"] as? String, "tok_loopback_0123456789")
+
+      let (redeemUrlRaw, redeemUrlError) = await invoke(bridge, "redeemWebClaimUrl", [
+        "session": session,
+        "url": "https://demo.nuxie.app/r/tok_loopback_0123456789",
+        "options": "{}",
+      ])
+      XCTAssertNil(redeemUrlError)
+      let redeemed = try parseObject(redeemUrlRaw)
+      XCTAssertEqual(redeemed["isWebSessionReturn"] as? Bool, true)
+      XCTAssertEqual(redeemed["sessionId"] as? String, "wss_loopback_1")
+      XCTAssertEqual(redeemed["authoredExperienceId"] as? String, "auth_paywall")
+      XCTAssertEqual(redeemed["returnRoute"] as? String, "thanks")
+      XCTAssertEqual(redeemed["returnMode"] as? String, "push")
+      XCTAssertEqual(redeemed["cancelled"] as? Bool, false)
+
+      let (_, invalidUrlError) = await invoke(bridge, "redeemWebClaimUrl", [
+        "session": session,
+        "url": "https://demo.nuxie.app/not-a-claim",
+        "options": "{}",
+      ])
+      XCTAssertEqual(invalidUrlError, "invalid_url")
+
+      let (redeemTokRaw, redeemTokError) = await invoke(bridge, "redeemWebClaimToken", [
+        "session": session,
+        "token": "tok_loopback_0123456789",
+      ])
+      XCTAssertNil(redeemTokError)
+      XCTAssertEqual((try parseObject(redeemTokRaw))["sessionId"] as? String, "wss_loopback_1")
+
+      let (_, reconcileError) = await invoke(bridge, "reconcilePendingWebSession", ["session": session])
+      XCTAssertNil(reconcileError)
+
+      let (_, resetError) = await invoke(bridge, "reset", ["session": session])
+      XCTAssertNil(resetError)
+
+      let staleSessionJson = try XCTUnwrap(preparedRaw as? String)
+      let (_, mismatchError) = await invoke(bridge, "openWebSession", [
+        "session": session,
+        "webSession": staleSessionJson,
+      ])
+      XCTAssertEqual(mismatchError, "web_session_identity_mismatch")
+
+      let (_, missingArgError) = await invoke(bridge, "openWebSession", [
+        "session": session,
+      ])
+      XCTAssertEqual(missingArgError, "invalidArgument")
+
+      let (_, shutdownError) = await invoke(bridge, "shutdown", ["session": session])
+      XCTAssertNil(shutdownError)
     } catch {
       _ = await invoke(bridge, "shutdown", ["session": session])
       throw error
@@ -328,6 +423,44 @@ private final class LoopbackSyncServer: @unchecked Sendable {
     case "/v1/wait":
       Thread.sleep(forTimeInterval: 0.25)
       responseObject = ["changed": false]
+    case "/v1/web/sessions/prepare":
+      responseObject = [
+        "session_id": "wss_loopback_1",
+        "session_url": "https://demo.nuxie.app/s/wss_loopback_1",
+        "expires_at": "2099-01-01T00:00:00.000000Z",
+        "precreated_stripe_session_id": "cs_loopback_1",
+      ]
+    case "/v1/web/sessions/wss_loopback_1/status":
+      responseObject = [
+        "session_id": "wss_loopback_1",
+        "status": "completed",
+        "authored_experience_id": "auth_paywall",
+        "target_route": "checkout",
+        "return_route": "thanks",
+        "return_params": ["plan": "annual"],
+        "return_mode": "push",
+        "persisted_state": ["step": 3],
+        "claim_token": "tok_loopback_0123456789",
+        "completed_at": "2026-12-16T00:05:00.000000Z",
+        "expires_at": "2099-01-01T00:00:00.000000Z",
+      ]
+    case "/v1/web/claims/redeem":
+      responseObject = [
+        "status": "redeemed",
+        "outcome": "same_person",
+        "kind": "web_session_return",
+        "person_id": "p1",
+        "entitlements": ["pro": true],
+        "features": [:],
+        "customer_properties": ["goal": "focus"],
+        "authored_experience_id": "auth_paywall",
+        "return_route": "thanks",
+        "return_params": ["plan": "annual"],
+        "return_mode": "push",
+        "persisted_state": ["step": 3],
+        "session_id": "wss_loopback_1",
+        "cancelled": false,
+      ]
     default:
       responseObject = ["error": "not_found"]
     }

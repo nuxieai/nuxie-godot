@@ -6,6 +6,7 @@ signal identity_changed(identity: NuxieIdentity)
 signal features_changed(snapshot: NuxieFeatureSnapshot)
 signal app_action_received(action: NuxieAppAction)
 signal web_claim_redeemed(result: NuxieWebClaimRedemption)
+signal web_claim_failed(error: NuxieError)
 signal error_received(error: NuxieError)
 
 const Wire = preload("internal/wire.gd")
@@ -99,9 +100,9 @@ func configure(options: NuxieOptions) -> NuxieResult:
 		return _failure("unsupportedPlatform", "Run a mobile player with the Nuxie native plugin enabled")
 	var platform := _platform_override if not _platform_override.is_empty() else OS.get_name()
 	var key := options.ios_api_key if platform == "iOS" else options.android_api_key
-	if key.strip_edges().is_empty() or options.environment not in [0, 1] or options.log_level < 0 or options.log_level > 5 or options.web_checkout_routing not in [0, 1] or options.billing == null:
+	if key.strip_edges().is_empty() or options.environment not in [0, 1] or options.log_level < 0 or options.log_level > 5 or options.billing == null:
 		return _failure("invalidArgument", "Supply a platform public API key and valid options")
-	var config := {"contract": 1, "apiKey": key, "environment": "development" if options.environment == NuxieOptions.EnvironmentKind.DEVELOPMENT else "production", "logLevel": ["warning", "debug", "info", "error", "none", "verbose"][options.log_level], "experiencesEnabled": options.experiences_enabled, "webCheckoutRouting": "prefer_web_breakout" if options.web_checkout_routing == NuxieOptions.WebCheckoutRouting.PREFER_WEB_BREAKOUT else "experience_controlled", "externalBilling": options.billing.controller != null, "purchaseHandlingMode": "observer" if options.billing.controller != null else "full"}
+	var config := {"contract": 1, "apiKey": key, "environment": "development" if options.environment == NuxieOptions.EnvironmentKind.DEVELOPMENT else "production", "logLevel": ["warning", "debug", "info", "error", "none", "verbose"][options.log_level], "experiencesEnabled": options.experiences_enabled, "externalBilling": options.billing.controller != null, "purchaseHandlingMode": "observer" if options.billing.controller != null else "full"}
 	if _status in [NuxieStatus.Kind.CONFIGURING, NuxieStatus.Kind.READY]:
 		if config != _configuration or options.billing.controller != _controller:
 			return _failure("alreadyConfigured", "Shutdown before changing configuration")
@@ -341,72 +342,134 @@ func handle_intent(claim_query_parameter: String = "") -> NuxieWebClaimResult:
 		return NuxieWebClaimResult.new(null, NuxieError.new("invalidResponse", "Invalid web claim redemption payload"))
 	return NuxieWebClaimResult.new(NuxieWebClaimRedemption.new(inner))
 
-func redeem_web_claim(token: String) -> NuxieWebClaimResult:
-	if token.strip_edges().is_empty():
-		return NuxieWebClaimResult.new(null, NuxieError.new("invalidArgument", "Claim token is required"))
+func redeem_web_claim_url(url: String, claim_query_parameter: String = "") -> NuxieWebClaimResult:
+	if url.strip_edges().is_empty():
+		return NuxieWebClaimResult.new(null, NuxieError.new("invalidArgument", "Claim URL is required"))
+	var opts := {}
+	if not claim_query_parameter.strip_edges().is_empty():
+		opts["claimQueryParameter"] = claim_query_parameter.strip_edges()
 	var epoch := _identity_epoch
-	var response: Dictionary = await _command("redeemWebClaim", {"token": token})
+	var response: Dictionary = await _command("redeemWebClaimUrl", {"url": url, "options": JSON.stringify(opts)})
 	var failure := _error(response)
 	if epoch != _identity_epoch:
-		failure = NuxieError.new("identityChanged", "Identity changed during redeem_web_claim")
+		failure = NuxieError.new("identityChanged", "Identity changed during redeem_web_claim_url")
 	var data := Wire.object(response.get("result"))
 	if failure == null and not Wire.web_claim_redemption(data):
 		failure = NuxieError.new("invalidResponse", "Invalid web claim redemption payload")
 	return NuxieWebClaimResult.new(NuxieWebClaimRedemption.new(data) if failure == null else null, failure)
 
-func prepare_web_breakout(request: NuxieWebBreakoutRequest) -> NuxieWebBreakoutResult:
-	var payload := _serialize_breakout_request(request)
-	if payload.is_empty():
-		return NuxieWebBreakoutResult.new(null, NuxieError.new("invalidArgument", "Breakout request requires experience_id, product_id, and scalar screen_state"))
+func redeem_web_claim_token(token: String) -> NuxieWebClaimResult:
+	if token.strip_edges().is_empty():
+		return NuxieWebClaimResult.new(null, NuxieError.new("invalidArgument", "Claim token is required"))
 	var epoch := _identity_epoch
-	var response: Dictionary = await _command("prepareWebBreakout", {"request": JSON.stringify(payload)})
+	var response: Dictionary = await _command("redeemWebClaimToken", {"token": token})
 	var failure := _error(response)
 	if epoch != _identity_epoch:
-		failure = NuxieError.new("identityChanged", "Identity changed during prepare_web_breakout")
+		failure = NuxieError.new("identityChanged", "Identity changed during redeem_web_claim_token")
 	var data := Wire.object(response.get("result"))
-	if failure == null and not Wire.web_breakout_session(data):
-		failure = NuxieError.new("invalidResponse", "Invalid web breakout session payload")
-	return NuxieWebBreakoutResult.new(NuxieWebBreakoutSession.new(data) if failure == null else null, failure)
+	if failure == null and not Wire.web_claim_redemption(data):
+		failure = NuxieError.new("invalidResponse", "Invalid web claim redemption payload")
+	return NuxieWebClaimResult.new(NuxieWebClaimRedemption.new(data) if failure == null else null, failure)
 
-func open_web_breakout(session: NuxieWebBreakoutSession) -> NuxieResult:
-	if session == null or session.breakout_id.strip_edges().is_empty() or session.entry_url.strip_edges().is_empty() or session.expires_at_ms < 0:
-		return _failure("invalidArgument", "Breakout session requires breakout_id, entry_url, and non-negative expires_at_ms")
+func prepare_web_session(request: NuxieWebSessionRequest) -> NuxieWebSessionResult:
+	var payload := _serialize_web_session_request(request)
+	if payload.is_empty():
+		return NuxieWebSessionResult.new(null, NuxieError.new("invalidArgument", "Web session request requires target_route (with authored_experience_id or experience_id) or product_id, string target_params, and valid JSON persisted_state"))
 	var epoch := _identity_epoch
-	var payload := {"breakoutId": session.breakout_id, "entryUrl": session.entry_url, "expiresAtMs": session.expires_at_ms}
-	var response: Dictionary = await _command("openWebBreakout", {"breakoutSession": JSON.stringify(payload)})
+	var response: Dictionary = await _command("prepareWebSession", {"request": _stringify_nux_json(payload)})
+	var failure := _error(response)
 	if epoch != _identity_epoch:
-		return _failure("identityChanged", "Identity changed during open_web_breakout")
+		failure = NuxieError.new("identityChanged", "Identity changed during prepare_web_session")
+	var data := Wire.object(response.get("result"))
+	if failure == null and not Wire.web_session(data):
+		failure = NuxieError.new("invalidResponse", "Invalid web session payload")
+	return NuxieWebSessionResult.new(NuxieWebSession.new(data) if failure == null else null, failure)
+
+func open_web_session(session_or_request: Variant) -> NuxieWebSessionResult:
+	if session_or_request is NuxieWebSession:
+		var session: NuxieWebSession = session_or_request
+		var payload := {
+			"sessionId": session.session_id.strip_edges(),
+			"sessionUrl": session.session_url.strip_edges(),
+			"expiresAtMs": session.expires_at_ms,
+			"precreatedStripeSessionId": session.precreated_stripe_session_id,
+		}
+		if not Wire.web_session(payload):
+			return NuxieWebSessionResult.new(null, NuxieError.new("invalidArgument", "Web session requires session_id, session_url, and non-negative expires_at_ms"))
+		var epoch := _identity_epoch
+		var response: Dictionary = await _command("openWebSession", {"webSession": JSON.stringify(payload)})
+		var failure := _error(response)
+		if epoch != _identity_epoch:
+			failure = NuxieError.new("identityChanged", "Identity changed during open_web_session")
+		var data := Wire.object(response.get("result"))
+		if failure == null and not Wire.web_session(data):
+			failure = NuxieError.new("invalidResponse", "Invalid web session payload")
+		return NuxieWebSessionResult.new(NuxieWebSession.new(data) if failure == null else null, failure)
+	if session_or_request is NuxieWebSessionRequest:
+		var payload := _serialize_web_session_request(session_or_request)
+		if payload.is_empty():
+			return NuxieWebSessionResult.new(null, NuxieError.new("invalidArgument", "Web session request requires target_route (with authored_experience_id or experience_id) or product_id, string target_params, and valid JSON persisted_state"))
+		var epoch := _identity_epoch
+		var response: Dictionary = await _command("openWebSession", {"request": _stringify_nux_json(payload)})
+		var failure := _error(response)
+		if epoch != _identity_epoch:
+			failure = NuxieError.new("identityChanged", "Identity changed during open_web_session")
+		var data := Wire.object(response.get("result"))
+		if failure == null and not Wire.web_session(data):
+			failure = NuxieError.new("invalidResponse", "Invalid web session payload")
+		return NuxieWebSessionResult.new(NuxieWebSession.new(data) if failure == null else null, failure)
+	return NuxieWebSessionResult.new(null, NuxieError.new("invalidArgument", "open_web_session requires a NuxieWebSession or NuxieWebSessionRequest"))
+
+func get_web_session_status(session_id: String) -> NuxieWebSessionStatusResult:
+	var normalized_id := session_id.strip_edges()
+	if normalized_id.is_empty():
+		return NuxieWebSessionStatusResult.new(null, NuxieError.new("invalidArgument", "Session ID is required"))
+	var epoch := _identity_epoch
+	var response: Dictionary = await _command("getWebSessionStatus", {"sessionId": normalized_id})
+	var failure := _error(response)
+	if epoch != _identity_epoch:
+		failure = NuxieError.new("identityChanged", "Identity changed during get_web_session_status")
+	var data := Wire.object(response.get("result"))
+	if failure == null and (not Wire.web_session_status(data) or str(data.get("sessionId", "")).strip_edges() != normalized_id):
+		failure = NuxieError.new("invalidResponse", "Invalid web session status payload")
+	return NuxieWebSessionStatusResult.new(NuxieWebSessionStatus.new(data) if failure == null else null, failure)
+
+func reconcile_pending_web_session() -> NuxieResult:
+	var epoch := _identity_epoch
+	var response: Dictionary = await _command("reconcilePendingWebSession", {})
+	if epoch != _identity_epoch:
+		return _failure("identityChanged", "Identity changed during reconcile_pending_web_session")
 	return _ack(response)
 
-func start_web_breakout(request: NuxieWebBreakoutRequest) -> NuxieWebBreakoutResult:
-	var payload := _serialize_breakout_request(request)
-	if payload.is_empty():
-		return NuxieWebBreakoutResult.new(null, NuxieError.new("invalidArgument", "Breakout request requires experience_id, product_id, and scalar screen_state"))
-	var epoch := _identity_epoch
-	var response: Dictionary = await _command("startWebBreakout", {"request": JSON.stringify(payload)})
-	var failure := _error(response)
-	if epoch != _identity_epoch:
-		failure = NuxieError.new("identityChanged", "Identity changed during start_web_breakout")
-	var data := Wire.object(response.get("result"))
-	if failure == null and not Wire.web_breakout_session(data):
-		failure = NuxieError.new("invalidResponse", "Invalid web breakout session payload")
-	return NuxieWebBreakoutResult.new(NuxieWebBreakoutSession.new(data) if failure == null else null, failure)
-
-func _serialize_breakout_request(request: NuxieWebBreakoutRequest) -> Dictionary:
-	if request == null or request.experience_id.strip_edges().is_empty() or request.product_id.strip_edges().is_empty():
+func _serialize_web_session_request(request: NuxieWebSessionRequest) -> Dictionary:
+	if request == null:
 		return {}
-	if not Wire.valid_scalars(request.screen_state):
+	if not Wire.valid_string_map(request.target_params, true):
 		return {}
-	var payload := {"experienceId": request.experience_id, "productId": request.product_id}
-	if not request.variant_id.strip_edges().is_empty():
-		payload["variantId"] = request.variant_id
+	if not Wire.valid_json(request.persisted_state):
+		return {}
+	var payload := {}
+	if not request.authored_experience_id.strip_edges().is_empty():
+		payload["authoredExperienceId"] = request.authored_experience_id.strip_edges()
+	if not request.experience_id.strip_edges().is_empty():
+		payload["experienceId"] = request.experience_id.strip_edges()
+	if not request.experience_version_id.strip_edges().is_empty():
+		payload["experienceVersionId"] = request.experience_version_id.strip_edges()
+	if not request.target_route.strip_edges().is_empty():
+		payload["targetRoute"] = request.target_route.strip_edges()
+	if not request.target_params.is_empty():
+		payload["targetParams"] = request.target_params.duplicate(true)
+	if not request.target_query.is_empty():
+		payload["targetQuery"] = request.target_query
+	if not request.persisted_state.is_empty():
+		payload["persistedState"] = request.persisted_state.duplicate(true)
+	if not request.product_id.strip_edges().is_empty():
+		payload["productId"] = request.product_id.strip_edges()
 	if not request.locale.strip_edges().is_empty():
-		payload["locale"] = request.locale
+		payload["locale"] = request.locale.strip_edges()
 	if not request.customer_email.strip_edges().is_empty():
-		payload["customerEmail"] = request.customer_email
-	if not request.screen_state.is_empty():
-		payload["screenState"] = request.screen_state.duplicate(true)
-	return payload
+		payload["customerEmail"] = request.customer_email.strip_edges()
+	return payload if Wire.web_session_request(payload) else {}
 
 func refresh_features() -> NuxieResult:
 	return _ack(await _command("refreshFeatures", {}))
@@ -524,6 +587,19 @@ func _receive(raw: Variant) -> void:
 				return
 			if Wire.web_claim_redemption(payload):
 				web_claim_redeemed.emit(NuxieWebClaimRedemption.new(payload))
+		"webClaimFailed":
+			if _status != NuxieStatus.Kind.READY or _identity_busy or _customer.is_empty():
+				return
+			var current_fail_gen: Variant = _snapshot.get("identityGeneration")
+			var event_fail_gen: Variant = payload.get("identityGeneration")
+			if not Wire.decimal(current_fail_gen) or not Wire.decimal(event_fail_gen):
+				return
+			if Wire.compare(event_fail_gen, current_fail_gen) < 0:
+				return
+			if Wire.web_funnel_error(payload):
+				var details := payload.duplicate(true)
+				details.erase("identityGeneration")
+				web_claim_failed.emit(NuxieError.new(str(details.get("code", "nativeError")), str(details.get("message", "Web claim redemption failed")), details))
 		"purchase", "restore":
 			_checkout_request(envelope.name, payload)
 
