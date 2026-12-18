@@ -39,9 +39,17 @@ static func _maven_repository_uri(absolute_path: String) -> String:
 func _get_export_options(_platform: EditorExportPlatform) -> Array[Dictionary]:
 	return [{"option": {"name": "nuxie/artifacts", "type": TYPE_BOOL}, "default_value": true}]
 
+static func _expected_godot_version(pins: Dictionary) -> String:
+	var host: Variant = pins.get("host", {})
+	if host is Dictionary:
+		var from_host: String = str(host.get("godot", ""))
+		if not from_host.is_empty():
+			return from_host
+	return str(pins.get("godot", "missing"))
+
 func _get_export_option_warning(platform: EditorExportPlatform, _option: String) -> String:
 	var version := Engine.get_version_info()
-	var expected: String = _pins().get("godot", "missing")
+	var expected := _expected_godot_version(_pins())
 	if "%d.%d.%d" % [version.major, version.minor, version.patch] != expected:
 		return "Install Godot " + expected + " and matching templates for this Nuxie package."
 	if not FileAccess.file_exists("res://addons/nuxie/artifact-checksums.json"):

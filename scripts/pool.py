@@ -52,7 +52,8 @@ def selection(mode, arguments, command=None, selected_platform=None):
             requirements.update({'react-native': ['node'], 'flutter': [],
                 'godot': [] if selected == 'ios' else ['godot'], 'unity': ['unity@6000.6.7f1'], 'ue': ['unreal@5.8']}.get(SDK, []))
     if 'godot' in requirements:
-        version = json.loads((ROOT / 'NATIVE-PINS.json').read_text())['godot']
+        pins = json.loads((ROOT / 'NATIVE-PINS.json').read_text())
+        version = (pins.get('host') or {}).get('godot') or pins['godot']
         requirements.remove('godot'); requirements.add('godot@' + version)
     if (mode == 'gradle' or (mode == 'check' and 'android' in requirements)
             or (SDK == 'android' and mode == 'sdk' and command in ('check', 'lint', 'api-check', 'providers'))):

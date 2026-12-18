@@ -26,23 +26,27 @@ class ReadinessPhaseTests(unittest.TestCase):
 
     def test_portable_resolves_staged_linux_godot_when_unset(self):
         import json,os,shutil,tempfile
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
-            (root/'NATIVE-PINS.json').write_text(json.dumps({'godot':'4.7.2'}))
-            staged=root/'.native/tools/Godot_v4.7.2-stable_linux.x86_64'
-            staged.parent.mkdir(parents=True)
-            staged.write_text('binary')
-            runs=[]
-            def record(args, **kwargs):
-                env=kwargs.get('env')
-                if env is not None:
-                    self.assertTrue(Path(env['XDG_DATA_HOME']).is_dir())
-                    self.assertTrue(Path(env['XDG_CONFIG_HOME']).is_dir())
-                    self.assertTrue(Path(env['XDG_CACHE_HOME']).is_dir())
-                runs.append(args)
-            with patch.object(check,'ROOT',root),patch.dict(os.environ,{'GODOT_BIN':''}),patch.object(shutil,'which',return_value=None),patch.object(check.subprocess,'check_output',return_value='4.7.2.stable.official'),patch.object(check,'run',side_effect=record):
-                check.portable()
-            self.assertEqual(runs[1][0],str(staged))
+        for pins_doc in (
+            {'godot':'4.7.2'},
+            {'schemaVersion':2,'wrapper':'godot','version':'0.12.0','host':{'godot':'4.7.2'}},
+        ):
+            with self.subTest(pins=pins_doc), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory)
+                (root/'NATIVE-PINS.json').write_text(json.dumps(pins_doc))
+                staged=root/'.native/tools/Godot_v4.7.2-stable_linux.x86_64'
+                staged.parent.mkdir(parents=True)
+                staged.write_text('binary')
+                runs=[]
+                def record(args, **kwargs):
+                    env=kwargs.get('env')
+                    if env is not None:
+                        self.assertTrue(Path(env['XDG_DATA_HOME']).is_dir())
+                        self.assertTrue(Path(env['XDG_CONFIG_HOME']).is_dir())
+                        self.assertTrue(Path(env['XDG_CACHE_HOME']).is_dir())
+                    runs.append(args)
+                with patch.object(check,'ROOT',root),patch.dict(os.environ,{'GODOT_BIN':''}),patch.object(shutil,'which',return_value=None),patch.object(check.subprocess,'check_output',return_value='4.7.2.stable.official'),patch.object(check,'run',side_effect=record):
+                    check.portable()
+                self.assertEqual(runs[1][0],str(staged))
 
     def test_ci_native_prepare_timeout_extends_past_900s_while_portable_stays_bounded(self):
         import os

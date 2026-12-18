@@ -185,8 +185,13 @@ func _run() -> void:
 		["//server/share/Game Projects/maven", "file://server/share/Game%20Projects/maven"],
 	]:
 		check(ExportPlugin._maven_repository_uri(pair[0]) == pair[1], "Portable Maven file URI: " + pair[0])
+	check(ExportPlugin._expected_godot_version({"schemaVersion": 2, "host": {"godot": "4.7.2"}}) == "4.7.2", "ExportPlugin reads v2 host.godot pin")
+	check(ExportPlugin._expected_godot_version({"godot": "4.7.2"}) == "4.7.2", "ExportPlugin falls back to legacy v1 godot pin")
+	check(ExportPlugin._expected_godot_version({}) == "missing", "ExportPlugin reports missing godot pin cleanly")
 	var client := Client.new()
 	root.add_child(client)
+	var pre_diag := client.diagnose()
+	check(pre_diag.sdk_version == "0.12.0" and pre_diag.status == "unconfigured" and not pre_diag.configured and pre_diag.distinct_id == "" and pre_diag.feature_count == 0 and not str(pre_diag.platform).is_empty() and pre_diag.hints.size() >= 2, "diagnose() reports unconfigured unavailable desktop state with actionable hints")
 	var unsupported := await client.configure(NuxieOptions.new())
 	check(not unsupported.ok, "Desktop must not silently simulate native success")
 	Nux._set_client_for_tests(client)
@@ -194,6 +199,8 @@ func _run() -> void:
 	var bridge := Bridge.new()
 	client._bridge = bridge
 	client._platform_override = "iOS"
+	var attached_diag := client.diagnose()
+	check(attached_diag.platform == "iOS" and attached_diag.status == "unconfigured" and not attached_diag.configured and attached_diag.hints.size() == 1, "diagnose() drops unavailable hint once native bridge is attached")
 
 	# Zero-cloud standalone Nux tests (BEFORE cloud client.configure!)
 	var tagged := NuxValue.record({
@@ -212,6 +219,19 @@ func _run() -> void:
 	check(NuxCallResult.ok(Vector2.ZERO)._validate() != null and NuxCallResult.fields([Vector2.ZERO])._validate() != null, "NuxCallResult rejects unsupported variant values")
 	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "com.example.app", 2.9)._validate() != null, "Signed policy rejects fractional minimum_version")
 	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "com.example.app", true)._validate() != null, "Signed policy rejects boolean minimum_version")
+	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "com.example.app", 0)._validate().code == "invalidTrustPolicy", "Signed policy rejects zero minimum_version")
+	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "   ")._validate().code == "invalidTrustPolicy", "Signed policy rejects blank bundle_id")
+	check(NuxTrustPolicy.signed([NuxPublicKey.new("nuxpub1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")], "com.example.app", null, true, -1)._validate().code == "invalidTrustPolicy", "Signed policy rejects negative clock_skew_tolerance_ms")
+	var neg_temporal_wire := NuxValue.duration_ms(-9007199254740993).to_tagged()
+	check(neg_temporal_wire["v"] is String and neg_temporal_wire["v"] == "-9007199254740993", "64-bit negative duration_ms encodes as lossless decimal string")
+	check(NuxValue.from_tagged(JSON.parse_string(JSON.stringify(neg_temporal_wire))).milliseconds_val == -9007199254740993, "64-bit negative duration_ms round-trips losslessly")
+	check(NuxValue.from_tagged({"t": "moment_ms", "v": 1735689600000}).milliseconds_val == 1735689600000, "Numeric moment_ms wire vector decodes accurately")
+	check(NuxValue.from_tagged({"t": "string", "v": "Hello Nuxie 🌍"}).string_val == "Hello Nuxie 🌍", "Unicode string wire vector decodes accurately")
+	var deep_val := NuxValue.null_value()
+	for _depth_i in range(65):
+		deep_val = NuxValue.list([deep_val])
+	var deep_err := deep_val._validate()
+	check(deep_err != null and deep_err.code == "invalidValue", "NuxValue nesting depth > 64 fails validation with invalidValue")
 	var user_dir_wire := NuxSource.directory("user://welcome.nux")._to_wire()
 	check(not str(user_dir_wire["path"]).begins_with("user://"), "NuxSource resolves user:// paths before native serialization")
 	var fallback_store := FallbackNuxStore.new()
@@ -594,6 +614,10 @@ func _run() -> void:
 	check((await client.identify("player")).ok, "Identify")
 	check(client.get_feature_snapshot().revision == "3", "Newest snapshot preceding identity completion retained")
 	check(client.get_feature_snapshot().customer_id == "player", "Coherent snapshot customer")
+	var ready_diag := client.diagnose()
+	check(ready_diag.sdk_version == "0.12.0" and ready_diag.status == "ready" and ready_diag.configured and ready_diag.distinct_id == "player" and ready_diag.feature_count == 1 and ready_diag.platform == "iOS" and ready_diag.hints.is_empty(), "diagnose() reports healthy ready state with zero hints")
+	ready_diag.hints.append("mutated")
+	check(client.diagnose().hints.is_empty(), "diagnose() returns a detached hints array")
 	var denied := await client.check_feature("energy")
 	check(denied.ok and not denied.value.allowed and denied.value.is_metered and denied.value.feature_id == "energy", "Denial is a successful query")
 	check(client.get_feature_state("premium").access.allowed, "Scoped query does not replace global snapshot")

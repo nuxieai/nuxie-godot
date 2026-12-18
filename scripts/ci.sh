@@ -22,7 +22,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
   "cmake;3.22.1"
 fi
 
-godot_version=$(python3 -c 'import json; print(json.load(open("NATIVE-PINS.json"))["godot"])')
+godot_version=$(python3 -c 'import json; d=json.load(open("NATIVE-PINS.json")); print((d.get("host") or {}).get("godot") or d["godot"])')
 host_os=$(uname -s)
 host_arch=$(uname -m)
 if [[ "$host_os" == Darwin ]]; then

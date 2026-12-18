@@ -30,17 +30,18 @@ def run(args, cwd=ROOT, env=None):
 
 def portable():
     pins = json.loads((ROOT / 'NATIVE-PINS.json').read_text())
+    godot_version = (pins.get('host') or {}).get('godot') or pins['godot']
     staged = [
         ROOT / '.native/tools/Godot.app/Contents/MacOS/Godot',
-        ROOT / '.native/tools' / ('Godot_v' + pins['godot'] + '-stable_linux.x86_64'),
+        ROOT / '.native/tools' / ('Godot_v' + godot_version + '-stable_linux.x86_64'),
     ]
     candidates = [os.environ.get('GODOT_BIN'), *(str(path) for path in staged), shutil.which('godot')]
     engine = next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), '')
     if not engine:
         raise SystemExit('Install the pinned Godot editor or set GODOT_BIN')
     version = subprocess.check_output([engine, '--version'], text=True).strip()
-    if not version.startswith(pins['godot'] + '.stable.'):
-        raise SystemExit('Use the pinned Godot editor: ' + pins['godot'])
+    if not version.startswith(godot_version + '.stable.'):
+        raise SystemExit('Use the pinned Godot editor: ' + godot_version)
     run(['python3', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'])
     with tempfile.TemporaryDirectory(prefix='nuxie-godot-') as godot_home:
         home_path = Path(godot_home)
