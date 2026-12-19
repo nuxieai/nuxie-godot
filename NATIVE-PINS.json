@@ -5,12 +5,12 @@
   "contract": 1,
   "ios": {
     "repository": "https://github.com/nuxieai/nuxie-ios.git",
-    "revision": "d1899937186b4b0d58c6814440e7bcc92d863854",
+    "revision": "4adcc386c5a196fae295fd581c73575d35ff1e80",
     "version": "0.12.0"
   },
   "android": {
     "repository": "https://github.com/nuxieai/nuxie-android.git",
-    "revision": "7365977f6d060f74150edada867d5fd14ce03025",
+    "revision": "b3530c1e4c24e8512185f63f3922b218e6dc6d16",
     "version": "0.12.0"
   },
   "host": {
