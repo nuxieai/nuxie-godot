@@ -168,9 +168,6 @@ def ios_build(receipt, root, files):
     info = plistlib.loads((root / runtime_path / "Info.plist").read_bytes())
     file_reference(runtime_path + "/Info.plist", files)
     native_frameworks = set()
-    machine_path = None
-    machine_info = None
-    machine_frameworks = set()
     lines = [
         'load("@rules_apple//apple:apple.bzl", "apple_dynamic_framework_import", "apple_static_xcframework_import")\n',
         'load("@rules_apple//apple:resources.bzl", "apple_bundle_import", "apple_resource_group")\n',
@@ -202,36 +199,13 @@ def ios_build(receipt, root, files):
         lines.append(rule("apple_bundle_import", name=prefix + "_sdk_resources", bundle_imports=directory_references(bundles[0], files)))
         lines.append(rule("apple_bundle_import", name=prefix + "_engine_resources", bundle_imports=directory_references(bundles[1], files)))
         lines.append(rule("apple_resource_group", name=prefix + "_resources", resources=[":" + prefix + "_sdk_resources", ":" + prefix + "_engine_resources"]))
-        expected_native = ["NuxC", "NuxMachineC"] if has_machine else ["NuxC"]
         actual_native = [item["module"] for item in product["nativeDependencies"]]
-        if actual_native != expected_native:
-            raise ValueError("Expected pinned " + ", ".join(expected_native) + " native dependencies")
-        native_by_module = {item["module"]: item for item in product["nativeDependencies"]}
-        nux_native = native_by_module["NuxC"]
+        if actual_native != ["NuxC"]:
+            raise ValueError("Expected pinned unified NuxC native dependency")
+        nux_native = product["nativeDependencies"][0]
         native_frameworks.update(nux_native["sdkFrameworks"])
         headers = match_xcframework_slice(info, runtime_path, platform, architectures, nux_native, files)
         lines.append(rule("cc_library", name=prefix + "_native_headers", hdrs=headers, includes=["artifacts/" + nux_native["headers"]]))
-        machine_architectures = []
-        if has_machine:
-            machine_native = native_by_module["NuxMachineC"]
-            expected_machine_path = "runtime/NuxMachine.xcframework"
-            if not relative(machine_native["library"]).startswith(expected_machine_path + "/"):
-                raise ValueError("NuxMachineC library must reside inside runtime/NuxMachine.xcframework")
-            if machine_path is None:
-                machine_path = expected_machine_path
-                file_reference(machine_path + "/Info.plist", files)
-                machine_info = plistlib.loads((root / machine_path / "Info.plist").read_bytes())
-            machine_architectures = machine_native.get("architectures", list(architectures))
-            if (not machine_architectures or len(machine_architectures) != len(set(machine_architectures))
-                    or not set(machine_architectures).issubset(architectures)):
-                raise ValueError("Unsupported or duplicate prepared NuxMachine architectures")
-            machine_frameworks.update(machine_native["sdkFrameworks"])
-            machine_headers = match_xcframework_slice(machine_info, machine_path, platform, machine_architectures, machine_native, files)
-            machine_includes = sorted({
-                "artifacts/" + machine_native["headers"],
-                str(PurePosixPath("artifacts/" + machine_native["moduleMap"]).parent),
-            })
-            lines.append(rule("cc_library", name=prefix + "_machine_headers", hdrs=machine_headers, includes=machine_includes))
         for architecture in architectures:
             identity = (platform, configuration, architecture)
             if identity in identities:
@@ -241,13 +215,7 @@ def ios_build(receipt, root, files):
             constraints = ["@platforms//os:" + ("macos" if platform == "macos" else "ios"), "@platforms//cpu:" + architecture]
             if platform != "macos":
                 constraints.append("@apple_support//constraints:" + ("simulator" if platform == "ios-simulator" else "device"))
-            arch_has_machine = has_machine and architecture in machine_architectures
-            if not arch_has_machine:
-                unexpected = [item for item in product["staticLibraries"] + product["swiftModules"]
-                              if item["module"] == "NuxMachine" and item["architecture"] == architecture]
-                if unexpected:
-                    raise ValueError("Unexpected NuxMachine artifacts for unlinked architecture " + architecture)
-            arch_modules = ("NuxEngine", "NuxMachine", "Nux", "Nuxie") if arch_has_machine else ("NuxEngine", "Nux", "Nuxie")
+            arch_modules = ("NuxEngine", "NuxMachine", "Nux", "Nuxie") if has_machine else ("NuxEngine", "Nux", "Nuxie")
             for module in arch_modules:
                 archives = [item for item in product["staticLibraries"] if item["module"] == module and item["architecture"] == architecture]
                 modules = [item for item in product["swiftModules"] if item["module"] == module and item["architecture"] == architecture]
@@ -258,11 +226,11 @@ def ios_build(receipt, root, files):
                 if module == "NuxEngine":
                     dependencies = [":runtime"]
                 elif module == "NuxMachine":
-                    dependencies = [":" + name + "_NuxEngine", ":machine"]
+                    dependencies = [":" + name + "_NuxEngine", ":runtime"]
                 elif module == "Nux":
-                    dependencies = [":" + name + "_NuxEngine"] + ([":" + name + "_NuxMachine"] if arch_has_machine else [])
+                    dependencies = [":" + name + "_NuxEngine"] + ([":" + name + "_NuxMachine"] if has_machine else [])
                 else:
-                    dependencies = [":" + name + "_NuxEngine", ":" + name + "_Nux"] + ([":" + name + "_NuxMachine"] if arch_has_machine else [])
+                    dependencies = [":" + name + "_NuxEngine", ":" + name + "_Nux"] + ([":" + name + "_NuxMachine"] if has_machine else [])
                 if module == "Nuxie":
                     swift_headers = [item for item in product["swiftHeaders"] if item["module"] == module and item["architecture"] == architecture]
                     if len(swift_headers) != 1:
@@ -276,11 +244,11 @@ def ios_build(receipt, root, files):
                     # compile imports without linking the static archives again.
                     lines.append(rule("swift_import", name=name + "_engine_compile", module_name=module, swiftmodule=module_file, deps=[":" + prefix + "_native_headers"], target_compatible_with=constraints))
                 elif module == "NuxMachine":
-                    lines.append(rule("swift_import", name=name + "_machine_compile", module_name=module, swiftmodule=module_file, deps=[":" + name + "_engine_compile", ":" + prefix + "_machine_headers"], target_compatible_with=constraints))
+                    lines.append(rule("swift_import", name=name + "_machine_compile", module_name=module, swiftmodule=module_file, deps=[":" + name + "_engine_compile", ":" + prefix + "_native_headers"], target_compatible_with=constraints))
                 elif module == "Nux":
-                    nux_compile_deps = [":" + name + "_engine_compile"] + ([":" + name + "_machine_compile"] if arch_has_machine else [])
+                    nux_compile_deps = [":" + name + "_engine_compile"] + ([":" + name + "_machine_compile"] if has_machine else [])
                     lines.append(rule("swift_import", name=name + "_runtime_compile", module_name=module, swiftmodule=module_file, deps=nux_compile_deps, target_compatible_with=constraints))
-            framework_deps = [":" + name + "_engine_compile", ":" + name + "_runtime_compile"] + ([":" + name + "_machine_compile"] if arch_has_machine else [])
+            framework_deps = [":" + name + "_engine_compile", ":" + name + "_runtime_compile"] + ([":" + name + "_machine_compile"] if has_machine else [])
             lines.append(rule("apple_dynamic_framework_import", name=name + "_framework", framework_imports=framework_files, deps=framework_deps, target_compatible_with=constraints))
             for mode in (["opt"] if configuration == "Release" else ["dbg", "fastbuild"]):
                 setting = name + "_" + mode
@@ -293,8 +261,6 @@ def ios_build(receipt, root, files):
         raise ValueError("The prepared iOS SDK contains no products")
     insert_at = 5
     lines.insert(insert_at, rule("apple_static_xcframework_import", name="runtime", xcframework_imports=directory_references(runtime_path, files), sdk_frameworks=sorted(native_frameworks)))
-    if machine_path is not None:
-        lines.insert(insert_at + 1, rule("apple_static_xcframework_import", name="machine", xcframework_imports=directory_references(machine_path, files), sdk_frameworks=sorted(machine_frameworks)))
     for name, selections_by_setting in selections.items():
         lines.append("alias(name = " + repr(name) + ", actual = select(" + repr(selections_by_setting) + ', no_match_error = "Prepare the selected iOS platform, architecture, and Debug/Release configuration first"))\n')
     return "".join(lines)
@@ -305,12 +271,6 @@ def android_build(receipt, root, files, dependencies):
         raise ValueError("Downstream Android imports require the checksum-pinned published runtime")
     if not re.fullmatch(r"[0-9a-f]{64}", receipt["runtime"].get("checksum", "")):
         raise ValueError("The Android runtime checksum is missing")
-    machine = receipt.get("machine")
-    if machine is not None:
-        if not isinstance(machine, dict) or machine.get("mode") != "published":
-            raise ValueError("Downstream Android imports require the checksum-pinned published NuxMachine")
-        if not re.fullmatch(r"[0-9a-f]{64}", machine.get("checksum", "")):
-            raise ValueError("The Android NuxMachine checksum is missing")
     maven = receipt["maven"]
     if (maven["groupId"], maven["artifactId"], maven["version"]) != ("ai.nuxie", "nuxie-android", "0.2.0-" + receipt["sourceRevision"]):
         raise ValueError("Downstream Maven artifacts must use the source-addressed SDK coordinate")
