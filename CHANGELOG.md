@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- Updates the Godot wrapper to `0.13.0` and pins `nuxie-ios` `0.13.0` (`0617d83b8e8e8c7eac2095e1a2da0c2b13d4db2a`) and `nuxie-android` `0.13.0` (`da04c2d15ba0881372da40c0200cc5176ecd219a`) with embedded `nux` `0.16.0` (`PRMP` v35).
+- Links `CoreHaptics.framework` in `addons/nuxie/ios/nuxie_godot.gdip` for native Core Haptics playback alongside Android `Vibrator` haptics.
+- **Breaking standalone bundle format change (`PRMP` v30 → v35):** Native `0.13.0` SDKs enforce a strict `PRMP` v35 floor; rebuild standalone `.nux` bundles with a `0.16.0+` `nux` compiler, re-sign signed bundles, and increment bundle `version` when anti-rollback protection is enabled.
+
 ## [0.12.0]
 
 - Upgrades `NATIVE-PINS.json` to canonical schema v2 (`0.12.0`) pinning `nuxie-ios` (`d1899937186b4b0d58c6814440e7bcc92d863854`, `0.12.0`) and `nuxie-android` (`7365977f6d060f74150edada867d5fd14ce03025`, `0.12.0`).
