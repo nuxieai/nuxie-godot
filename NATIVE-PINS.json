@@ -5,13 +5,13 @@
   "contract": 1,
   "ios": {
     "repository": "https://github.com/nuxieai/nuxie-ios.git",
-    "revision": "4adcc386c5a196fae295fd581c73575d35ff1e80",
-    "version": "0.12.0"
+    "revision": "b6e532c41977edf1a4d42c00f0e7a7d45cd3331a",
+    "version": "0.12.1"
   },
   "android": {
     "repository": "https://github.com/nuxieai/nuxie-android.git",
-    "revision": "b3530c1e4c24e8512185f63f3922b218e6dc6d16",
-    "version": "0.12.0"
+    "revision": "de6bff17afc952dca9931b2647a0657aa87f5807",
+    "version": "0.12.1"
   },
   "host": {
     "godot": "4.7.2"

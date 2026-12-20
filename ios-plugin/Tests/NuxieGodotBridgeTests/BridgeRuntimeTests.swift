@@ -94,7 +94,7 @@ final class BridgeRuntimeTests: XCTestCase {
     XCTAssertNil(configureError)
     do {
       let configuredPayload = try parseObject(configured)
-      XCTAssertEqual(configuredPayload["nativeVersion"] as? String, "0.12.0")
+      XCTAssertEqual(configuredPayload["nativeVersion"] as? String, "0.12.1")
 
       let (_, identifyError) = await invoke(bridge, "identify", ["session": session, "customerId": "player-42", "properties": "{}"])
       XCTAssertNil(identifyError)

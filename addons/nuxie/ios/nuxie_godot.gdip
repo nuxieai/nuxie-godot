@@ -7,7 +7,7 @@ deinitialization="nuxie_godot_deinit"
 [dependencies]
 linked=[]
 embedded=[]
-system=["StoreKit.framework", "WebKit.framework"]
+system=["CoreHaptics.framework", "StoreKit.framework", "WebKit.framework"]
 capabilities=[]
 files=[]
 [plist]
