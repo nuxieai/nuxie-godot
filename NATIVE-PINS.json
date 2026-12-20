@@ -1,17 +1,17 @@
 {
   "schemaVersion": 2,
   "wrapper": "godot",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "contract": 1,
   "ios": {
     "repository": "https://github.com/nuxieai/nuxie-ios.git",
-    "revision": "b6e532c41977edf1a4d42c00f0e7a7d45cd3331a",
-    "version": "0.12.1"
+    "revision": "0617d83b8e8e8c7eac2095e1a2da0c2b13d4db2a",
+    "version": "0.13.0"
   },
   "android": {
     "repository": "https://github.com/nuxieai/nuxie-android.git",
-    "revision": "de6bff17afc952dca9931b2647a0657aa87f5807",
-    "version": "0.12.1"
+    "revision": "da04c2d15ba0881372da40c0200cc5176ecd219a",
+    "version": "0.13.0"
   },
   "host": {
     "godot": "4.7.2"

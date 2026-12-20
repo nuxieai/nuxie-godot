@@ -28,7 +28,7 @@ class ReadinessPhaseTests(unittest.TestCase):
         import json,os,shutil,tempfile
         for pins_doc in (
             {'godot':'4.7.2'},
-            {'schemaVersion':2,'wrapper':'godot','version':'0.12.0','host':{'godot':'4.7.2'}},
+            {'schemaVersion':2,'wrapper':'godot','version':'0.13.0','host':{'godot':'4.7.2'}},
         ):
             with self.subTest(pins=pins_doc), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory)
