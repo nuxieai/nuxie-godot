@@ -47,7 +47,7 @@ class BridgeContractsTest {
   }
 
   @Test fun syncFeatureAccessSpendResultAndAppActionWireMappingsMatchContract() {
-    assertEquals("0.12.0", Nuxie.version)
+    assertEquals("0.12.1", Nuxie.version)
 
     val access = FeatureAccess(
       featureId = "energy",
