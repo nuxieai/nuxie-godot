@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- Updates the Godot wrapper to `0.14.0` and pins `nuxie-ios` `0.14.0` (`12540acde66275422ecb6579f76e158bf3fa1143`) and `nuxie-android` `0.14.0` (`820f6f6f3c6879dcaff7d1753b6d79324a79ec87`) with embedded `nux` `0.17.0` (`nux-apple-v0.17.0` / `nux-android-v0.17.0`, `a9f419961e97c3181dd49ce5e6e725c03d7400d9`, C-API ABI v5, zero legacy `.riv` runtime code, `PRMP` v36).
+- **Breaking standalone bundle format change (`PRMP` v35 → v36):** Native `0.14.0` SDKs enforce a strict `PRMP` v36 floor; rebuild standalone `.nux` bundles with a `0.17.0+` `nux` compiler, re-sign signed bundles, and increment bundle `version` when anti-rollback protection is enabled.
+- Inherits native `0.14.0` runtime updates: Primer root `status-bar` and `home-bar` appearance wiring on iOS and Android, `pk_draft` staging key support, and W25 `PreviewSession` redemption.
+
 ## 0.13.0
 
 - Updates the Godot wrapper to `0.13.0` and pins `nuxie-ios` `0.13.0` (`0617d83b8e8e8c7eac2095e1a2da0c2b13d4db2a`) and `nuxie-android` `0.13.0` (`da04c2d15ba0881372da40c0200cc5176ecd219a`) with embedded `nux` `0.16.0` (`PRMP` v35).
