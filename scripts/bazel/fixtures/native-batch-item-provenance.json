@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/nuxieai/nuxie-ios.git",
-  "revision": "0617d83b8e8e8c7eac2095e1a2da0c2b13d4db2a",
+  "revision": "12540acde66275422ecb6579f76e158bf3fa1143",
   "source": "fixtures/events/batch-item-encoding.json",
   "sha256": "f0ba212c3428ea8efc5defd7dc67c4d97c310dbcdcfd529e9cd9556c237b6172"
 }
