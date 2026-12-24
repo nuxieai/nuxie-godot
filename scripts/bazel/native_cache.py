@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import subprocess
@@ -48,9 +49,17 @@ def validate(manifest, sdk, revision, options):
         prefix = f'ai/nuxie/nuxie-android/{version}/nuxie-android-{version}.'
         if (runtime['mode'] != 'published' or maven['groupId'] != 'ai.nuxie'
                 or maven['artifactId'] != 'nuxie-android' or maven['version'] != version
-                or any(prefix + ext not in files for ext in ('aar', 'pom', 'module'))):
+                or any(prefix + ext not in files for ext in ('aar', 'aar.sha256', 'pom', 'module'))):
             raise ValueError('Unexpected Android Maven producer')
+        checksum = (result[1] / (prefix + 'aar.sha256')).read_text().strip()
+        if checksum != files[prefix + 'aar']['sha256']:
+            raise ValueError('Incorrect Android AAR sidecar')
     else:
+        from native_artifacts import ios_build
+        try:
+            ios_build(receipt, result[1], files)
+        except (plistlib.InvalidFileException, IndexError, OSError) as error:
+            raise ValueError('Invalid Apple product references') from error
         defaults = {'ios-device': ['arm64'], 'ios-simulator': ['arm64', 'x86_64'], 'macos': ['arm64', 'x86_64']}
         def values(flag):
             return [value for key, value in zip(options, options[1:]) if key == flag]
@@ -62,8 +71,8 @@ def validate(manifest, sdk, revision, options):
     return result
 
 
-def copy_product(source, output, sdk, revision, options):
-    manifest = source / MANIFEST
+def copy_product(source, output, sdk, revision, options, *, selected=None):
+    manifest = selected or source / MANIFEST
     if source.is_symlink() or manifest.is_symlink():
         raise ValueError('Unsafe cached producer')
     _, root, files, links = validate(manifest, sdk, revision, options)
@@ -71,7 +80,8 @@ def copy_product(source, output, sdk, revision, options):
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp) / 'bundle'
         stage.mkdir()
-        for name in [*files, MANIFEST]:
+        shutil.copy2(manifest, stage / MANIFEST)
+        for name in files:
             path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / name, path)
@@ -119,7 +129,11 @@ def reuse(entry, output, sdk, revision, options, checkout, *, save=False):
                     try:
                         if (output / MANIFEST).is_symlink() or (output / MANIFEST).read_bytes() != (entry / MANIFEST).read_bytes():
                             return False
-                        validate(output / MANIFEST, sdk, revision, options)
+                        _, _, files, links = validate(output / MANIFEST, sdk, revision, options)
+                        actual = {path.relative_to(output).as_posix() for path in output.rglob('*')
+                                  if path.is_symlink() or not path.is_dir()}
+                        if actual != {MANIFEST, *files, *links}:
+                            return False
                     except (OSError, ValueError, KeyError, TypeError, AttributeError):
                         return False
                 else:

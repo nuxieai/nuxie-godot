@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,25 +25,24 @@ class ProductCacheTests(unittest.TestCase):
             self.assertEqual(entry, cache.location('ios', pin, ['Debug']))
             os.environ['BUILDKITE_PULL_REQUEST'] = '10'
             self.assertIsNone(cache.location('ios', pin, ['Debug']))
-            args = ('ios', pin['revision'], ['--configuration', 'Debug', '--platform', 'ios-simulator',
-                                             '--architecture', 'arm64'], Path(temp).resolve())
-            product = Path(temp).resolve() / 'source'
-            product.mkdir()
-            (product / 'file').write_bytes(b'x')
-            (product / 'licenses').mkdir()
-            (product / 'licenses/LICENSE').write_bytes(b'x')
+            from test_native_artifacts import NativeArtifactsTests
+            fixture = NativeArtifactsTests()
+            fixture.root = Path(temp).resolve() / 'source'
+            fixture.write('file', b'x')
+            fixture.write('licenses/LICENSE')
+            fixture.ios()
+            product = fixture.root
+            args = ('ios', pin['revision'], ['--configuration', 'Release', '--platform', 'ios-simulator'],
+                    Path(temp).resolve())
             (product / 'extra').write_bytes(b'y')
-            (product / cache.MANIFEST).write_text(json.dumps(dict(schemaVersion=1, sdk='ios',
-                sourceRevision=pin['revision'], sourceDirty=False,
-                runtime=dict(checksum='c'*64, sourceCommit='b'*40),
-                products=[dict(platform='ios-simulator', configuration='Debug', architectures=['arm64'])],
-                artifacts=[dict(path=name, size=1, sha256=hashlib.sha256(b'x').hexdigest())
-                           for name in ['file','licenses/LICENSE']])))
             self.assertTrue(cache.reuse(entry, product, *args, save=True))
             output = Path(temp).resolve() / 'restored'
             self.assertTrue(cache.reuse(entry, output, *args))
             self.assertFalse((output / 'extra').exists())
             self.assertTrue(cache.reuse(entry, output, *args))
+            (output / 'stale').write_bytes(b'wrong')
+            self.assertFalse(cache.reuse(entry, output, *args))
+            (output / 'stale').unlink()
             with self.assertRaises(ValueError):
                 cache.reuse(entry, output.parent.parent / 'escaped', *args)
             self.assertFalse(cache.reuse(entry, output.parent / 'wrong', 'ios', pin['revision'],
@@ -53,4 +51,12 @@ class ProductCacheTests(unittest.TestCase):
             (entry / 'file').write_bytes(b'!')
             self.assertEqual((output / 'file').read_bytes(), b'x')
             self.assertFalse(cache.reuse(entry, Path(temp).resolve() / 'bad', *args))
+            self.assertFalse(entry.exists())
+
+            self.assertTrue(cache.reuse(entry, product, *args, save=True))
+            manifest = entry / cache.MANIFEST
+            receipt = json.loads(manifest.read_text())
+            receipt['products'][0]['swiftModules'][0]['path'] = 'missing'
+            manifest.write_text(json.dumps(receipt))
+            self.assertFalse(cache.reuse(entry, output, *args))
             self.assertFalse(entry.exists())
