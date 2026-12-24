@@ -18,7 +18,7 @@ class AppleTests(unittest.TestCase):
     def test_transfer(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
                 'BUILDKITE_STEP_KEY':'godot-apple', 'BUILDKITE_BUILD_ID':'a'*36, 'BUILDKITE_JOB_ID':'b'*36
-        }), patch.object(apple, 'identity', return_value=('a'*40, 'b'*64, {})):
+        }), patch.object(apple, 'identity', return_value=('a'*40, 'b'*64, {'ios': {}})):
             root = Path(folder).resolve()
             with patch.object(apple, 'ROOT', root), patch.object(lane_artifacts, 'ROOT', root):
                 for name in apple.PRODUCTS:
