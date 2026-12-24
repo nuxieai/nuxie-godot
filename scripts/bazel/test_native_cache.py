@@ -26,18 +26,31 @@ class ProductCacheTests(unittest.TestCase):
             self.assertEqual(entry, cache.location('ios', pin, ['Debug']))
             os.environ['BUILDKITE_PULL_REQUEST'] = '10'
             self.assertIsNone(cache.location('ios', pin, ['Debug']))
-            product = Path(temp) / 'source'
+            args = ('ios', pin['revision'], ['--configuration', 'Debug', '--platform', 'ios-simulator',
+                                             '--architecture', 'arm64'], Path(temp).resolve())
+            product = Path(temp).resolve() / 'source'
             product.mkdir()
             (product / 'file').write_bytes(b'x')
+            (product / 'licenses').mkdir()
+            (product / 'licenses/LICENSE').write_bytes(b'x')
             (product / 'extra').write_bytes(b'y')
             (product / cache.MANIFEST).write_text(json.dumps(dict(schemaVersion=1, sdk='ios',
                 sourceRevision=pin['revision'], sourceDirty=False,
-                artifacts=[dict(path='file', size=1, sha256=hashlib.sha256(b'x').hexdigest())])))
-            self.assertTrue(cache.reuse(entry, product, 'ios', pin['revision'], save=True))
-            output = Path(temp) / 'restored'
-            self.assertTrue(cache.reuse(entry, output, 'ios', pin['revision']))
+                runtime=dict(checksum='c'*64, sourceCommit='b'*40),
+                products=[dict(platform='ios-simulator', configuration='Debug', architectures=['arm64'])],
+                artifacts=[dict(path=name, size=1, sha256=hashlib.sha256(b'x').hexdigest())
+                           for name in ['file','licenses/LICENSE']])))
+            self.assertTrue(cache.reuse(entry, product, *args, save=True))
+            output = Path(temp).resolve() / 'restored'
+            self.assertTrue(cache.reuse(entry, output, *args))
             self.assertFalse((output / 'extra').exists())
+            self.assertTrue(cache.reuse(entry, output, *args))
+            with self.assertRaises(ValueError):
+                cache.reuse(entry, output.parent.parent / 'escaped', *args)
+            self.assertFalse(cache.reuse(entry, output.parent / 'wrong', 'ios', pin['revision'],
+                                         ['--configuration','Release','--platform','ios-device'], args[-1]))
+            self.assertTrue(cache.reuse(entry, product, *args, save=True))
             (entry / 'file').write_bytes(b'!')
             self.assertEqual((output / 'file').read_bytes(), b'x')
-            self.assertFalse(cache.reuse(entry, Path(temp) / 'bad', 'ios', pin['revision']))
+            self.assertFalse(cache.reuse(entry, Path(temp).resolve() / 'bad', *args))
             self.assertFalse(entry.exists())

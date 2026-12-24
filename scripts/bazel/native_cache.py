@@ -35,12 +35,38 @@ def location(sdk, pin, options):
     return Path(root) / 'native-products-v1' / hashlib.sha256(json.dumps(key).encode()).hexdigest()
 
 
-def copy_product(source, output, sdk, revision):
+def validate(manifest, sdk, revision, options):
     from native_artifacts import inventory
+    result = inventory(manifest, sdk, revision)
+    receipt, _, files, _ = result
+    runtime = receipt['runtime']
+    if not re.fullmatch('[a-f0-9]{64}', runtime['checksum']) or 'licenses/LICENSE' not in files:
+        raise ValueError('Missing runtime checksum or SDK license')
+    if sdk == 'android':
+        maven = receipt['maven']
+        version = '0.2.0-' + revision
+        prefix = f'ai/nuxie/nuxie-android/{version}/nuxie-android-{version}.'
+        if (runtime['mode'] != 'published' or maven['groupId'] != 'ai.nuxie'
+                or maven['artifactId'] != 'nuxie-android' or maven['version'] != version
+                or any(prefix + ext not in files for ext in ('aar', 'pom', 'module'))):
+            raise ValueError('Unexpected Android Maven producer')
+    else:
+        defaults = {'ios-device': ['arm64'], 'ios-simulator': ['arm64', 'x86_64'], 'macos': ['arm64', 'x86_64']}
+        def values(flag):
+            return [value for key, value in zip(options, options[1:]) if key == flag]
+        config, = values('--configuration')
+        expected = sorted((p, config, sorted(values('--architecture') or defaults[p])) for p in values('--platform'))
+        actual = sorted((p['platform'], p['configuration'], sorted(p['architectures'])) for p in receipt['products'])
+        if not expected or actual != expected or not re.fullmatch('[0-9a-f]{40}', runtime['sourceCommit']):
+            raise ValueError('Unexpected Apple product set')
+    return result
+
+
+def copy_product(source, output, sdk, revision, options):
     manifest = source / MANIFEST
     if source.is_symlink() or manifest.is_symlink():
         raise ValueError('Unsafe cached producer')
-    _, root, files, links = inventory(manifest, sdk, revision)
+    _, root, files, links = validate(manifest, sdk, revision, options)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp) / 'bundle'
@@ -53,13 +79,20 @@ def copy_product(source, output, sdk, revision):
             path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.symlink_to(target)
-        inventory(stage / MANIFEST, sdk, revision)
+        validate(stage / MANIFEST, sdk, revision, options)
         os.replace(stage, output)
 
 
-def reuse(entry, output, sdk, revision, *, save=False):
-    if entry is None or output.is_symlink():
+def reuse(entry, output, sdk, revision, options, checkout, *, save=False):
+    if entry is None:
         return False
+    if (output.is_symlink() or not output.resolve().is_relative_to(checkout) or output.resolve() == checkout
+            or output.resolve() != output.absolute()):
+        raise ValueError('Unsafe cache destination outside owning checkout')
+    source = checkout / '.native' / sdk
+    if source.is_symlink() or (source.exists() and subprocess.check_output(
+            ['git', 'status', '--porcelain'], cwd=source, text=True).strip()):
+        raise ValueError('Preserving modified or symlinked native checkout')
     try:
         cache = entry.parent
         cache.mkdir(mode=0o700, exist_ok=True)
@@ -70,17 +103,27 @@ def reuse(entry, output, sdk, revision, *, save=False):
             if save:
                 if entry.exists():
                     return False
-                copy_product(output, entry, sdk, revision)
+                copy_product(output, entry, sdk, revision, options)
                 # Retain several SDK revisions without accumulating per-build copies.
                 entries = [p for p in cache.iterdir() if re.fullmatch('[0-9a-f]{64}', p.name)
                            and p.is_dir() and not p.is_symlink()]
                 for old in sorted(entries, key=lambda p: p.stat().st_mtime, reverse=True)[12:]:
                     shutil.rmtree(old)
                 return True
-            if not entry.is_dir() or (output.exists() and any(output.iterdir())):
+            if not entry.is_dir() or entry.is_symlink():
                 return False
             try:
-                copy_product(entry, output, sdk, revision)
+                if output.exists() and any(output.iterdir()):
+                    # Never replace unrelated Maven coordinates in a populated repository.
+                    validate(entry / MANIFEST, sdk, revision, options)
+                    try:
+                        if (output / MANIFEST).is_symlink() or (output / MANIFEST).read_bytes() != (entry / MANIFEST).read_bytes():
+                            return False
+                        validate(output / MANIFEST, sdk, revision, options)
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                        return False
+                else:
+                    copy_product(entry, output, sdk, revision, options)
             except (ValueError, KeyError, TypeError, AttributeError, FileNotFoundError):
                 if not entry.is_symlink():
                     shutil.rmtree(entry)

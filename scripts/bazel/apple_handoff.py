@@ -18,7 +18,7 @@ PRODUCTS = [
 
 
 def transfer(export):
-    revision, pins, _ = identity()
+    revision, pins, native_pins = identity()
     build = build_identity(producer=export)
     if not build or os.environ.get('BUILDKITE_STEP_KEY') != ('godot-apple' if export else 'godot-package'):
         raise ValueError('Require the Apple producer and package steps of the same build')
@@ -27,9 +27,19 @@ def transfer(export):
     if export:
         folder.mkdir(parents=True)
         archive = folder / 'apple.tar'
-        with tarfile.open(archive, 'x') as tar:
+        from native_prepare import supplied_artifacts
+        from native_cache import copy_product
+        with tempfile.TemporaryDirectory(dir=folder) as temp, tarfile.open(archive, 'x') as tar:
             for name in PRODUCTS:
                 source = bundle_path(ROOT / name)
+                if name.startswith('.native/artifacts/ios/'):
+                    config = source.name
+                    pin = native_pins['ios']
+                    supplied = supplied_artifacts('ios', pin, config)
+                    if supplied:
+                        source = Path(temp) / config
+                        copy_product(supplied.parent, source, 'ios', pin['revision'], [
+                            '--configuration', config, '--platform', 'ios-device', '--platform', 'ios-simulator'])
                 tar.add(source, arcname=name)
         if archive.stat().st_size > LIMIT:
             raise ValueError('Apple handoff over budget')

@@ -93,11 +93,11 @@ def prepare(root, sdks, configuration='Debug', android_output=None, ios_platform
             index = command.index('--output')
             destination = Path(command[index + 1])
             entry = location(sdk, pins[sdk], command[index + 2:])
-            if not reuse(entry, destination, sdk, pins[sdk]['revision']):
+            if not reuse(entry, destination, sdk, pins[sdk]['revision'], command[index + 2:], root):
                 source, actual = checkout(root, sdk, pins[sdk])
                 command[command.index(str(producer))] = str(actual)
                 subprocess.run(command, cwd=source, env=environment, check=True)
-                reuse(entry, destination, sdk, pins[sdk]['revision'], save=True)
+                reuse(entry, destination, sdk, pins[sdk]['revision'], command[index + 2:], root, save=True)
             manifest = Path(output) / 'sdk-artifacts.json'
             from native_artifacts import inventory
             inventory(manifest, sdk, pins[sdk]['revision'])

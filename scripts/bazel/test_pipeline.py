@@ -50,7 +50,11 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(step['concurrency'], 1)
                 self.assertEqual(step['concurrency_method'], 'eager')
                 self.assertEqual(step['concurrency_group'], 'nuxie/physical/mac-m2' if mac else 'nuxie/physical/proxmox-heavy')
-                self.assertIn('output/pipeline/**/*', step['artifact_paths'])
+                if step.get('key') == 'godot-package':
+                    self.assertNotIn('output/pipeline/**/*', step['artifact_paths'])
+                    self.assertIn('dist/*.zip', step['artifact_paths'])
+                else:
+                    self.assertIn('output/pipeline/**/*', step['artifact_paths'])
 
     def test_split_routes_platforms_and_pins_the_godot_join_to_same_build_producer(self):
         steps = json.loads(self.render('2', '1').stdout)['steps']

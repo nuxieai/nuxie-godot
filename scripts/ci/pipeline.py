@@ -68,6 +68,8 @@ def pipeline(environment=None):
             if SDK == 'ios':
                 step['command'] = step['command'].replace('python3 scripts/bazel/launcher.py --version', 'scripts/bazel/bazel.sh version')
             step['artifact_paths'] = list(dict.fromkeys([*step.get('artifact_paths', []), 'output/pipeline/**/*', 'bazel-testlogs/**/*']))
+            if step.get('key') == 'godot-package':
+                step['artifact_paths'] = ['dist/*.zip', 'output/pipeline/bazel/**/*', 'bazel-testlogs/**/*']
     return copy.deepcopy(document)
 
 
