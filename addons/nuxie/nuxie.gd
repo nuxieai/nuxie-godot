@@ -11,7 +11,7 @@ signal error_received(error: NuxieError)
 
 const Wire = preload("internal/wire.gd")
 const Waiter = preload("internal/waiter.gd")
-const SDK_VERSION := "0.14.0"
+const SDK_VERSION := "0.15.0"
 const CALLBACK_BUDGET := 128
 const OPERATION_TIMEOUT_MS := 90000
 const MAX_NUX_DRAINING_SESSIONS := 32

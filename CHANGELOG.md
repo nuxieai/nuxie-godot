@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- Updates the Godot wrapper to `0.15.0` and pins `nuxie-ios` `0.15.0` (`e66aa593a13edb5033c68f7c0112d588ac16ce79`) and `nuxie-android` `0.15.0` (`e8edf8b787b6bdf921ddc78054feffdd58da9a65`) with embedded `nux` `0.17.0` (`nux-apple-v0.17.0` / `nux-android-v0.17.0`, `a9f419961e97c3181dd49ce5e6e725c03d7400d9`, C-API ABI v5, `PRMP` v36).
+- Inherits native `0.15.0` updates: Host-App QR preview links with build gating and URL scheme discovery, retirement of `NuxieRuntimeMode.staging` and the `pk_draft` staging namespace, and Android API 23–25 dialog navigation bar scrim handling.
+- Adapts the iOS and Android Godot bridges (`handleDeepLink`, `handleIntent`, and `redeemWebClaimUrl`) to native `0.15.0`'s `NuxieDeepLinkResult` return type and `Nuxie.redeemWebClaim(uri, claimQueryParameter)` so web claim redemption stays isolated from preview links while preserving the Godot `NuxieWebClaimResult` contract.
+
 ## 0.14.0
 
 - Updates the Godot wrapper to `0.14.0` and pins `nuxie-ios` `0.14.0` (`12540acde66275422ecb6579f76e158bf3fa1143`) and `nuxie-android` `0.14.0` (`820f6f6f3c6879dcaff7d1753b6d79324a79ec87`) with embedded `nux` `0.17.0` (`nux-apple-v0.17.0` / `nux-android-v0.17.0`, `a9f419961e97c3181dd49ce5e6e725c03d7400d9`, C-API ABI v5, zero legacy `.riv` runtime code, `PRMP` v36).

@@ -161,6 +161,14 @@ final class BridgeMappingTests: XCTestCase {
     XCTAssertEqual(events[1].1["retryAfterMs"] as? Int64, 2500)
     XCTAssertEqual(events[1].1["isRetryable"] as? Bool, false)
     XCTAssertNotNil(events[1].1["identityGeneration"] as? String)
+
+    XCTAssertEqual(webClaimRedemptionFromDeepLink(.webClaim(redemption))?.sessionId, "wss_1")
+    XCTAssertNil(
+      webClaimRedemptionFromDeepLink(
+        .previewSession(PreviewSessionInfo(sessionId: "prev_1", expiresAt: Date(timeIntervalSince1970: 1_800_000_600.0)))
+      )
+    )
+    XCTAssertNil(webClaimRedemptionFromDeepLink(nil))
   }
 
   func testWebSessionModelsAndRequestParsing() throws {

@@ -94,7 +94,7 @@ final class BridgeRuntimeTests: XCTestCase {
     XCTAssertNil(configureError)
     do {
       let configuredPayload = try parseObject(configured)
-      XCTAssertEqual(configuredPayload["nativeVersion"] as? String, "0.14.0")
+      XCTAssertEqual(configuredPayload["nativeVersion"] as? String, "0.15.0")
 
       let (_, identifyError) = await invoke(bridge, "identify", ["session": session, "customerId": "player-42", "properties": "{}"])
       XCTAssertNil(identifyError)
@@ -193,6 +193,23 @@ final class BridgeRuntimeTests: XCTestCase {
       XCTAssertEqual(status["returnRoute"] as? String, "thanks")
       XCTAssertEqual(status["returnMode"] as? String, "push")
       XCTAssertEqual(status["claimToken"] as? String, "tok_loopback_0123456789")
+
+      let (deepLinkRaw, deepLinkError) = await invoke(bridge, "handleDeepLink", [
+        "session": session,
+        "url": "https://demo.nuxie.app/r/tok_loopback_0123456789",
+        "options": "{}",
+      ])
+      XCTAssertNil(deepLinkError)
+      let deepLinkResult = try XCTUnwrap((try parseObject(deepLinkRaw))["result"] as? [String: Any])
+      XCTAssertEqual(deepLinkResult["sessionId"] as? String, "wss_loopback_1")
+
+      let (unmatchedRaw, unmatchedError) = await invoke(bridge, "handleDeepLink", [
+        "session": session,
+        "url": "https://demo.nuxie.app/not-a-claim",
+        "options": "{}",
+      ])
+      XCTAssertNil(unmatchedError)
+      XCTAssertTrue((try parseObject(unmatchedRaw))["result"] is NSNull)
 
       let (redeemUrlRaw, redeemUrlError) = await invoke(bridge, "redeemWebClaimUrl", [
         "session": session,

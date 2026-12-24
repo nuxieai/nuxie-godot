@@ -67,8 +67,8 @@ Receipt fields (`NuxieUsageReceipt`): `feature_id`, `operation`, `amount`, `spen
 | Method | Awaited result | Behavior |
 | --- | --- | --- |
 | `can_handle_web_claim_url(url, claim_query_parameter = "")` | NuxieBoolResult | Checks whether a URL carries a Nuxie Web2App `/r/<token>` or query claim link (safe to call before `configure()`). |
-| `handle_deep_link(url, claim_query_parameter = "")` | NuxieWebClaimResult | Redeems a claim link if present, refreshes entitlements, and returns nullable `NuxieWebClaimRedemption`. |
-| `handle_intent(claim_query_parameter = "")` | NuxieWebClaimResult | Android helper that inspects and redeems the active launch/resume Activity `Intent` (`value == null` on iOS). |
+| `handle_deep_link(url, claim_query_parameter = "")` | NuxieWebClaimResult | Routes a Host-App preview link or redeems a claim link if present, refreshes entitlements, and returns nullable `NuxieWebClaimRedemption` for web claims. |
+| `handle_intent(claim_query_parameter = "")` | NuxieWebClaimResult | Android helper that inspects the active launch/resume Activity `Intent` for Host-App preview links or Web2App claims (`value == null` on iOS). |
 | `redeem_web_claim_url(url, claim_query_parameter = "")` | NuxieWebClaimResult | Extracts and redeems a claim token from `url`, failing with `invalid_url` if no token is present. |
 | `redeem_web_claim_token(token)` | NuxieWebClaimResult | Redeems a raw claim token directly. |
 | `prepare_web_session(NuxieWebSessionRequest)` | NuxieWebSessionResult | Pre-stages a `NuxieWebSession` for an App-to-Web surface transition. |

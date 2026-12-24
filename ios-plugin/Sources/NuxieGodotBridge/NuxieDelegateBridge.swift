@@ -96,6 +96,16 @@ func webJSONValueToAny(_ value: WebJSONValue) -> Any {
   }
 }
 
+func webClaimRedemptionFromDeepLink(_ result: NuxieDeepLinkResult?) -> WebClaimRedemptionResult? {
+  guard let result else { return nil }
+  switch result {
+  case .webClaim(let redemption):
+    return redemption
+  case .previewSession:
+    return nil
+  }
+}
+
 func webClaimRedemptionDictionary(_ result: WebClaimRedemptionResult) -> [String: Any] {
   let features = result.features.mapValues { access -> [String: Any] in
     [
