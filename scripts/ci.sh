@@ -4,10 +4,10 @@ cd "$(dirname "$0")/.."
 source scripts/bazel/ci-cache.sh
 platform=all
 if [[ $# != 0 ]]; then
-  [[ $# == 2 && "$1" == --platform && ( "$2" == ios || "$2" == android ) ]] || { echo "Expected --platform android|ios or no arguments" >&2; exit 1; }
+  [[ $# == 2 && "$1" == --platform && ( "$2" == package || "$2" == android ) ]] || { echo "Expected --platform android|package or no arguments" >&2; exit 1; }
   platform="$2"
 fi
-if [[ "$platform" == ios ]]; then
+if [[ "$platform" == package ]]; then
   python3 scripts/bazel/lane_artifacts.py verify --input output/pipeline/android-products
 fi
 if [[ "$platform" == all ]]; then
@@ -115,8 +115,7 @@ fi
 
 if [[ "$platform" == android ]]; then
   python3 scripts/check.py --platform android
-elif [[ "$platform" == ios ]]; then
-  python3 scripts/bazel/ios_simulator.py -- python3 scripts/check.py --platform ios
+elif [[ "$platform" == package ]]; then
   python3 scripts/pack.py --require-android-handoff
   python3 scripts/check.py --platform portable
 else
