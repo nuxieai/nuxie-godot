@@ -41,10 +41,15 @@ def pipeline(environment=None):
                 'python3 scripts/ci/android-toolchain.py',
                 'bash scripts/ci.sh --platform android',
                 'python3 scripts/bazel/lane_artifacts.py export --output output/pipeline/android-products']),
-            lane(':apple: Godot Apple confidence and exact dual package', 'godot-apple', 'macos', [
+            lane(':apple: Godot Apple bridge', 'godot-apple', 'macos', [
+                'python3 scripts/bazel/ios_simulator.py -- python3 scripts/check.py --platform ios',
+                'python3 scripts/bazel/apple_handoff.py export']),
+            lane(':package: Godot dual package and smoke test', 'godot-package', 'macos', [
+                'buildkite-agent artifact download "output/pipeline/apple-products/*" "$PWD" --step godot-apple --build "${BUILDKITE_BUILD_ID:?}"',
+                'python3 scripts/bazel/apple_handoff.py restore',
                 'buildkite-agent artifact download "output/pipeline/android-products/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"',
                 'python3 scripts/bazel/lane_artifacts.py restore --input output/pipeline/android-products',
-                'bash scripts/ci.sh --platform ios'], depends_on='godot-android'),
+                'bash scripts/ci.sh --platform package'], depends_on=['godot-android', 'godot-apple']),
         ]
     document['steps'][0]['command'] = ('set -euo pipefail\n'
         "NUXIE_CI_RUNNER_POLICY_VERSION=1 python3 -B -m unittest discover -s scripts/bazel -p 'test_*.py'\n"

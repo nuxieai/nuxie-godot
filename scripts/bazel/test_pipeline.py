@@ -55,7 +55,7 @@ class PipelineTests(unittest.TestCase):
     def test_split_routes_platforms_and_pins_the_godot_join_to_same_build_producer(self):
         steps = json.loads(self.render('2', '1').stdout)['steps']
         self.assertEqual([step['agents']['nuxie-platform'] for step in steps],
-                         {'ios': ['macos'], 'unity': ['linux', 'linux', 'macos'], 'godot': ['linux', 'macos']}[SDK])
+                         {'ios': ['macos'], 'unity': ['linux', 'linux', 'macos'], 'godot': ['linux', 'macos', 'macos']}[SDK])
         if SDK == 'unity':
             self.assertIn('python3 scripts/pack.py', steps[1]['command'].splitlines())
             self.assertEqual(steps[2]['command'].splitlines()[-1], 'python3 scripts/check-ios.py')
@@ -63,10 +63,12 @@ class PipelineTests(unittest.TestCase):
         if SDK == 'godot':
             self.assertIn('bash scripts/ci.sh --platform android', steps[0]['command'].splitlines())
             self.assertLess(steps[0]['command'].index('ci.sh --platform android'), steps[0]['command'].index('lane_artifacts.py export'))
-            self.assertEqual(steps[1]['depends_on'], 'godot-android')
-            download = next(line for line in steps[1]['command'].splitlines() if line.startswith('buildkite-agent artifact download'))
-            self.assertEqual(download, 'buildkite-agent artifact download "output/pipeline/android-products/*" "$PWD" --step godot-android --build "${BUILDKITE_BUILD_ID:?}"')
-            self.assertLess(steps[1]['command'].index('lane_artifacts.py restore'), steps[1]['command'].index('ci.sh --platform ios'))
+            self.assertNotIn('depends_on', steps[1])
+            self.assertIn('ios_simulator.py -- python3 scripts/check.py --platform ios', steps[1]['command'])
+            self.assertEqual(steps[2]['depends_on'], ['godot-android', 'godot-apple'])
+            for producer in ['android', 'apple']:
+                self.assertIn(f'buildkite-agent artifact download "output/pipeline/{producer}-products/*" "$PWD" --step godot-{producer} --build "${{BUILDKITE_BUILD_ID:?}}"', steps[2]['command'])
+            self.assertLess(steps[2]['command'].index('lane_artifacts.py restore'), steps[2]['command'].index('ci.sh --platform package'))
 
     def test_activation_rejects_policy_fallback_or_invalid_values(self):
         for version, split, topology in [('1', '1', 'consolidated'), ('2', '1', 'fallback'),
