@@ -39,7 +39,7 @@ def transfer(export):
                     if supplied:
                         source = Path(temp) / config
                         copy_product(supplied.parent, source, 'ios', pin['revision'], [
-                            '--configuration', config, '--platform', 'ios-device', '--platform', 'ios-simulator'])
+                            '--configuration', config, '--platform', 'ios-device', '--platform', 'ios-simulator'], selected=supplied)
                 tar.add(source, arcname=name)
         if archive.stat().st_size > LIMIT:
             raise ValueError('Apple handoff over budget')
