@@ -212,7 +212,8 @@ public final class NuxieGodotRuntime: NSObject {
             return
           }
           let result = try await sdk.handleDeepLink(url, claimQueryParameter: param)
-          resolve(try encode(["result": nuxieNullable(result.map(webClaimRedemptionDictionary))]))
+          let webClaim = webClaimRedemptionFromDeepLink(result)
+          resolve(try encode(["result": nuxieNullable(webClaim.map(webClaimRedemptionDictionary))]))
         case "handleIntent":
           _ = try object(arguments["options"])
           resolve(try encode(["result": NSNull()]))

@@ -270,7 +270,7 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
   }
   private fun handleDeepLink(session: String, url: String, options: String, promise: Promise) = run(promise, session) {
     val param = parseJsonObjectArg(options, "options").strictNullableString("claimQueryParameter")?.trim()?.takeIf { it.isNotEmpty() }
-    val result = Nuxie.handleDeepLink(url, param)
+    val result = Nuxie.handleDeepLink(url, param).webClaimOrNull()
     mapOf("result" to result?.toWire()).toWireJsonString()
   }
   private fun handleIntent(session: String, options: String, promise: Promise) = run(promise, session) {
@@ -281,17 +281,17 @@ class NuxieGodotBridge(activity: android.app.Activity, private val callback: Cal
       return@run mapOf("result" to null).toWireJsonString()
     }
     val param = parseJsonObjectArg(options, "options").strictNullableString("claimQueryParameter")?.trim()?.takeIf { it.isNotEmpty() }
-    val result = Nuxie.handleIntent(intent, param)
-    if (result != null && intentKey != null) {
+    val deepLinkResult = Nuxie.handleIntent(intent, param)
+    if (deepLinkResult != null && intentKey != null) {
       handledIntentKey = intentKey
     }
-    mapOf("result" to result?.toWire()).toWireJsonString()
+    mapOf("result" to deepLinkResult.webClaimOrNull()?.toWire()).toWireJsonString()
   }
   private fun redeemWebClaimUrl(session: String, url: String, options: String, promise: Promise) = run(promise, session) {
     val trimmed = url.trim()
     if (trimmed.isEmpty()) throw BridgeFailure("invalidArgument", "Missing or empty url")
     val param = parseJsonObjectArg(options, "options").strictNullableString("claimQueryParameter")?.trim()?.takeIf { it.isNotEmpty() }
-    val result = Nuxie.handleDeepLink(trimmed, param)
+    val result = Nuxie.redeemWebClaim(android.net.Uri.parse(trimmed), param)
       ?: throw WebFunnelException(
         code = "invalid_url",
         message = "URL does not carry a valid web claim token.",
@@ -512,6 +512,9 @@ private fun AppActionValue.toWire(): Any = when(this) {
   is AppActionValue.Double -> value
   is AppActionValue.Bool -> value
 }
+internal fun NuxieDeepLinkResult?.webClaimOrNull(): WebClaimRedemptionResult? =
+  (this as? NuxieDeepLinkResult.WebClaim)?.result
+
 internal fun WebClaimRedemptionResult.toWire(): Map<String, Any?> = mapOf(
   "status" to status,
   "outcome" to outcome,

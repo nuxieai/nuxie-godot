@@ -4,10 +4,13 @@ import ai.nuxie.sdk.AppAction
 import ai.nuxie.sdk.AppActionValue
 import ai.nuxie.sdk.ExperienceRef
 import ai.nuxie.sdk.Nuxie
+import ai.nuxie.sdk.NuxieDeepLinkResult
 import ai.nuxie.sdk.billing.RestoreResult
 import ai.nuxie.sdk.features.FeatureAccess
 import ai.nuxie.sdk.features.FeatureInfo
 import ai.nuxie.sdk.features.SpendResult
+import ai.nuxie.sdk.preview.PreviewPinMode
+import ai.nuxie.sdk.preview.PreviewSession
 import ai.nuxie.sdk.webfunnel.WebClaimContext
 import ai.nuxie.sdk.webfunnel.WebClaimFeatureAccess
 import ai.nuxie.sdk.webfunnel.WebClaimRedemptionResult
@@ -47,7 +50,7 @@ class BridgeContractsTest {
   }
 
   @Test fun syncFeatureAccessSpendResultAndAppActionWireMappingsMatchContract() {
-    assertEquals("0.14.0", Nuxie.version)
+    assertEquals("0.15.0", Nuxie.version)
 
     val access = FeatureAccess(
       featureId = "energy",
@@ -154,6 +157,26 @@ class BridgeContractsTest {
     assertEquals(mapOf("plan" to "annual"), claimWire["returnParams"])
     assertEquals("replace", claimWire["returnMode"])
     assertEquals(false, claimWire["cancelled"])
+
+    assertEquals(claim, NuxieDeepLinkResult.WebClaim(claim).webClaimOrNull())
+    val preview = PreviewSession(
+      sessionId = "prev_1",
+      draftId = null,
+      draftName = null,
+      draftSlug = null,
+      targetReleaseId = null,
+      pinMode = PreviewPinMode.FOLLOW_HEAD,
+      buildId = null,
+      stateGeneration = 1,
+      clockOffsetSecs = 0L,
+      expiresAtMillis = 1_800_000_600_000L,
+      initialExperienceId = null,
+      lastPushedExperienceId = null,
+      pushSeq = 0,
+      deviceName = null,
+    )
+    assertNull(NuxieDeepLinkResult.Preview(preview).webClaimOrNull())
+    assertNull((null as NuxieDeepLinkResult?).webClaimOrNull())
 
     val claimJson = Json.parseToJsonElement(claimWire.toWireJsonString()) as JsonObject
     val persistedJson = claimJson["persistedState"] as JsonObject
