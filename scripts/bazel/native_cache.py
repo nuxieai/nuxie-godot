@@ -132,6 +132,9 @@ def reuse(entry, output, sdk, revision, options, checkout, *, save=False):
                         _, _, files, links = validate(output / MANIFEST, sdk, revision, options)
                         actual = {path.relative_to(output).as_posix() for path in output.rglob('*')
                                   if path.is_symlink() or not path.is_dir()}
+                        lockfile = output / '.sdk-prepare.lock'
+                        if sdk == 'android' and not lockfile.is_symlink() and lockfile.is_file():
+                            actual.discard(lockfile.name)
                         if actual != {MANIFEST, *files, *links}:
                             return False
                     except (OSError, ValueError, KeyError, TypeError, AttributeError):

@@ -60,3 +60,23 @@ class ProductCacheTests(unittest.TestCase):
             manifest.write_text(json.dumps(receipt))
             self.assertFalse(cache.reuse(entry, output, *args))
             self.assertFalse(entry.exists())
+
+    def test_populated_android_repository(self):
+        from test_native_artifacts import NativeArtifactsTests, REVISION
+        import hashlib
+        with tempfile.TemporaryDirectory() as temp:
+            checkout = Path(temp).resolve()
+            output = checkout / 'prepared'
+            entry = checkout / 'cache' / ('a' * 64)
+            fixture = NativeArtifactsTests()
+            fixture.root = output
+            fixture.write('licenses/LICENSE')
+            prefix = 'ai/nuxie/nuxie-android/0.2.0-' + REVISION + '/nuxie-android-0.2.0-' + REVISION
+            fixture.write(prefix + '.aar.sha256', hashlib.sha256(b'artifact').hexdigest().encode())
+            fixture.android()
+            (output / '.sdk-prepare.lock').touch()
+            args = (entry, output, 'android', REVISION, [], checkout)
+            self.assertTrue(cache.reuse(*args, save=True))
+            self.assertTrue(cache.reuse(*args))
+            (output / (prefix + '-stale.aar')).touch()
+            self.assertFalse(cache.reuse(*args))
