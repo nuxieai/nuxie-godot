@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+- Updates the Godot wrapper to `0.16.0` and pins `nuxie-ios` `0.16.0` (`2f59535ac2a631735a2bf490333f3da97afb5c7b`) and `nuxie-android` `0.16.0` (`69c6ac7827a9de7d72d0bd338c002b9dc53fd981`) with embedded `nux` `0.18.0` (`nux-apple-v0.18.0` / `nux-android-v0.18.0`, `f8ddd659a0dbf21eb2e18356ce8a972ceed98eec`, `PRMP` v37 / wire v7 floor).
+- **Breaking standalone bundle format change (`PRMP` v36 → v37, wire v7):** Native `0.16.0` SDKs enforce a strict `PRMP` v37 floor (`nux v0.18.0`); rebuild standalone `.nux` bundles with a `0.18.0+` `nux` compiler, re-sign signed bundles, and increment bundle `version` when anti-rollback protection is enabled.
+- Inherits native `0.16.0` (including `0.15.1`) runtime updates: preview `Show` live-swap timing and UIKit modal teardown serialization fixes, SDK custom data (`sdk_public_read`, `GET /v1/custom-data`) and in-memory signed customer identity proof runtime support, plus iOS Scene3d/Luau audio routing and component artboard materialization improvements.
+- Includes CI and build improvements: validated native SDK bundle reuse across protected CI and release jobs, parallel Android/iOS preparation before dual packaging, and precise variant/producer-lock validation.
+
 ## 0.15.0
 
 - Updates the Godot wrapper to `0.15.0` and pins `nuxie-ios` `0.15.0` (`e66aa593a13edb5033c68f7c0112d588ac16ce79`) and `nuxie-android` `0.15.0` (`e8edf8b787b6bdf921ddc78054feffdd58da9a65`) with embedded `nux` `0.17.0` (`nux-apple-v0.17.0` / `nux-android-v0.17.0`, `a9f419961e97c3181dd49ce5e6e725c03d7400d9`, C-API ABI v5, `PRMP` v36).
