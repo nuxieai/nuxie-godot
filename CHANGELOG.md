@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- Updates the Godot wrapper to `0.17.0` and pins `nuxie-ios` `0.17.0` (`a1f1b651e87fc5359ae095d2613b06e14ead2bc4`) and `nuxie-android` `0.17.0` (`691dc594c63e2cdbc14d55647574a49a57aea374`) with embedded `nux` `0.19.0` (`nux-apple-v0.19.0` / `nux-android-v0.19.0`, `ff814b3301eff225168321ec459d9e501bcb3a19`, `PRMP` v44 / wire v8 floor).
+- **Breaking standalone bundle format change (`PRMP` v37 → v44, wire v7 → v8):** Native `0.17.0` SDKs enforce a strict `PRMP` v44 / wire v8 floor (`nux v0.19.0`, adding named slots & `has_slot`, `match` variant destructuring, resource `retry`, `append` list mutations, and anchored overlays & declarative focus); rebuild standalone `.nux` bundles with a `0.19.0+` `nux` compiler, re-sign signed bundles, and increment bundle `version` when anti-rollback protection is enabled.
+- Inherits native `0.17.0` runtime updates: Wave 6B anchored overlay hit-test yielding / declarative focus & blur plumbing, native presentation settlement (`nux_machine_presentation_settled`), iOS store ownership recovery fix, and Android custom-data SQLite resilience fixes.
+
 ## 0.16.0
 
 - Updates the Godot wrapper to `0.16.0` and pins `nuxie-ios` `0.16.0` (`2f59535ac2a631735a2bf490333f3da97afb5c7b`) and `nuxie-android` `0.16.0` (`69c6ac7827a9de7d72d0bd338c002b9dc53fd981`) with embedded `nux` `0.18.0` (`nux-apple-v0.18.0` / `nux-android-v0.18.0`, `f8ddd659a0dbf21eb2e18356ce8a972ceed98eec`, `PRMP` v37 / wire v7 floor).
