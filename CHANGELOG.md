@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0
+
+- Updates the Godot wrapper to `0.18.0` and pins `nuxie-ios` `0.18.0` (`793ca4daec7762de51340d12e3a9f39d74137728`) and `nuxie-android` `0.18.0` (`b754d0be31d749d138027f51931a482930e5432e`) with embedded `nux` `0.20.0` (`nux-apple-v0.20.0` / `nux-android-v0.20.0`, `26d4eb69370589345adfd748b0766772d41bbe01`).
+- Inherits native `0.18.0` runtime updates: TalkBack semantic accessibility for engine-drawn Android Experiences, live-synthesized Luau audio (`Audio.start(...)`) on Android via AAudio/AudioTrack, Wave A `passiveStoreSync` coexistence & Wave E sync migration directives, and `nux` `0.20.0` rendering/Primer improvements (direct-to-screen leading shaders, static leaf box filter & shader caches, Primer-native instance overrides, preview route jump, and native `appId` verification on identity-bound v1 manifests).
+
 ## 0.17.0
 
 - Updates the Godot wrapper to `0.17.0` and pins `nuxie-ios` `0.17.0` (`a1f1b651e87fc5359ae095d2613b06e14ead2bc4`) and `nuxie-android` `0.17.0` (`691dc594c63e2cdbc14d55647574a49a57aea374`) with embedded `nux` `0.19.0` (`nux-apple-v0.19.0` / `nux-android-v0.19.0`, `ff814b3301eff225168321ec459d9e501bcb3a19`, `PRMP` v44 / wire v8 floor).

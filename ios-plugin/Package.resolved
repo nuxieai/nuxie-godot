@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nuxieai/nuxie-ios.git",
       "state" : {
-        "revision" : "a1f1b651e87fc5359ae095d2613b06e14ead2bc4"
+        "revision" : "793ca4daec7762de51340d12e3a9f39d74137728"
       }
     }
   ],
