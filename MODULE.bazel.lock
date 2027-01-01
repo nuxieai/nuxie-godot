@@ -269,7 +269,7 @@
     "//scripts/bazel:native_artifacts.bzl%native_artifacts": {
       "general": {
         "bzlTransitiveDigest": "j0JYZ4LQMo77FLQD8Tut7fCizDfHQq9wawxSddafOsg=",
-        "usagesDigest": "vVvmwJp+kxmHoqv1AGTxqlLo+D3J6K+Aa47N0ZT6g14=",
+        "usagesDigest": "NGLW+QlFU01fzdLxE0RjlZ73brWOf4UVLBOybvbwSyk=",
         "recordedInputs": [
           "REPO_MAPPING:,bridge_maven rules_jvm_external++maven+bridge_maven"
         ],
@@ -343,7 +343,7 @@
     "@@rules_kotlin+//src/main/starlark/core/repositories:bzlmod_setup.bzl%rules_kotlin_extensions": {
       "general": {
         "bzlTransitiveDigest": "1eDDuTFD39r/W+K8QY/4BN9y/SvxQjD9Z0bTSo8NWTM=",
-        "usagesDigest": "Fs0k0o8UKt5MspoQtpRo7PDjJLE/xjqE/dy2J+RZh9k=",
+        "usagesDigest": "lj9HJrKM3l9QZVTee2m4nou6POccXblX4lg35bfmKNM=",
         "recordedInputs": [
           "REPO_MAPPING:rules_kotlin+,bazel_tools bazel_tools"
         ],
